@@ -234,13 +234,21 @@ export default async function TournamentDetailPage({
                   </div>
                 </div>
 
-                <Link
-                  href={`/matches/${match.id}/setup`}
-                  className="inline-flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20"
-                >
-                  <ClipboardList className="h-3.5 w-3.5" />
-                  Playing XI & Officials
-                </Link>
+                <div className="flex flex-wrap gap-2">
+                  <Link
+                    href={`/matches/${match.id}/setup`}
+                    className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
+                  >
+                    <ClipboardList className="h-3.5 w-3.5" />
+                    Playing XI & Officials
+                  </Link>
+                  <Link
+                    href={`/scorer/${match.id}`}
+                    className="inline-flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20"
+                  >
+                    Open Scorer Desk
+                  </Link>
+                </div>
               </div>
             );
           })}

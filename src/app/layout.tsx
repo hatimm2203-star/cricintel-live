@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: "CricIntel Live — Tournament & Ball-by-Ball Scoring Platform",
   description:
     "Independent transactional cricket tournament management, offline-resilient live scoring, and real-time match center.",
+  manifest: "/manifest.webmanifest",
 };
 
 export default function RootLayout({

@@ -1,0 +1,10 @@
+{
+  "name": "CricIntel Live Scorer",
+  "short_name": "CricIntel Scorer",
+  "description": "Offline-resilient transactional cricket live scoring desk",
+  "start_url": "/tournaments",
+  "display": "standalone",
+  "background_color": "#070b14",
+  "theme_color": "#10b981",
+  "icons": []
+}
