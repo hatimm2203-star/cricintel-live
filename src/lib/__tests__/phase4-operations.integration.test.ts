@@ -58,7 +58,7 @@ function cookieFrom(res: Response): string {
 }
 
 describe.skipIf(!hasDatabase)("Phase 4 Operations, Squads, Playing XI & Media Integration", () => {
-  const suffix = `${Date.now()}-${Math.floor(Math.random() * 10_000)}`;
+  const suffix = `${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
   const createdUserIds: string[] = [];
   const createdTournamentIds: string[] = [];
   const createdTeamIds: string[] = [];

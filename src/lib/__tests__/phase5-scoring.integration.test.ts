@@ -43,7 +43,7 @@ function cookieFrom(res: Response): string {
 }
 
 describe.skipIf(!hasDatabase)("Phase 5 Neon Transactional Scoring, Idempotency & Replay", () => {
-  const suffix = `${Date.now()}-${Math.floor(Math.random() * 10_000)}`;
+  const suffix = `${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
   const createdUserIds: string[] = [];
   let tournamentId = "";
   let teamAId = "";

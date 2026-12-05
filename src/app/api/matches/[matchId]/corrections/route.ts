@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getDb } from "@/lib/db";
 import { deliveryCorrections } from "@/lib/db/schema";
 import { getClientIp, handleApiError } from "@/lib/http";
+import { publishMatchEvent } from "@/lib/realtime/ably";
 import { AuthGuardError, requireScopedPermission } from "@/lib/rbac/server";
 import { correctOrUndoDeliveryTransaction } from "@/lib/scoring/service";
 
@@ -110,6 +111,8 @@ export async function POST(
       patch: body.actionType === "edit_delivery" ? body.patch : undefined,
       ipAddress: getClientIp(request),
     });
+
+    await publishMatchEvent("score_corrected", snapshot);
 
     return NextResponse.json({ ok: true, snapshot });
   } catch (error) {

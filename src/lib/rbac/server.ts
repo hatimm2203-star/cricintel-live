@@ -1,4 +1,6 @@
 import { headers } from "next/headers";
+import { NextRequest } from "next/server";
+import { getSessionCookie } from "better-auth/cookies";
 import { and, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import { getAuth } from "../auth";
 import { getDb } from "../db";
@@ -78,6 +80,11 @@ export async function getServerSessionContext(
   requestHeaders?: Headers,
 ): Promise<SessionContext | null> {
   const hdrs = requestHeaders ?? (await headers());
+  // Fast cookie pre-check avoids waking Neon compute for anonymous requests
+  if (!getSessionCookie(new NextRequest("http://localhost", { headers: hdrs }))) {
+    return null;
+  }
+
   const sessionData = await getAuth().api.getSession({ headers: hdrs });
   if (!sessionData?.user?.id || !sessionData?.session?.id) {
     return null;

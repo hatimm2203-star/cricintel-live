@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getClientIp, handleApiError } from "@/lib/http";
+import { publishMatchEvent } from "@/lib/realtime/ably";
 import { AuthGuardError, requireScopedPermission } from "@/lib/rbac/server";
 import {
   ScoringConflictError,
@@ -86,6 +87,10 @@ export async function POST(
       clientRecordedAt: body.clientRecordedAt ?? null,
       ipAddress: getClientIp(request),
     });
+
+    if (!result.duplicate) {
+      await publishMatchEvent("ball_recorded", result.snapshot);
+    }
 
     return NextResponse.json(
       {

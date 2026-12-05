@@ -236,6 +236,12 @@ export default async function TournamentDetailPage({
 
                 <div className="flex flex-wrap gap-2">
                   <Link
+                    href={`/matches/${match.id}`}
+                    className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+                  >
+                    Match Center
+                  </Link>
+                  <Link
                     href={`/matches/${match.id}/setup`}
                     className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
                   >

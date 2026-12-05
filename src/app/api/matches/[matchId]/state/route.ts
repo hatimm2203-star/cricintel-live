@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getClientIp, handleApiError } from "@/lib/http";
+import { publishMatchEvent } from "@/lib/realtime/ably";
 import {
   AuthGuardError,
   requireAnyScopedPermission,
@@ -75,6 +76,7 @@ export async function POST(
         tossDecision: body.tossDecision,
         ipAddress,
       });
+      await publishMatchEvent("match_state_changed", snapshot);
       return NextResponse.json({ snapshot });
     }
 
@@ -97,6 +99,7 @@ export async function POST(
         isSuperOver: body.isSuperOver,
         ipAddress,
       });
+      await publishMatchEvent("match_state_changed", snapshot);
       return NextResponse.json({ snapshot }, { status: 201 });
     }
 
@@ -115,6 +118,7 @@ export async function POST(
         bowlerId: body.bowlerId,
         swapStrike: body.swapStrike,
       });
+      await publishMatchEvent("match_state_changed", snapshot);
       return NextResponse.json({ snapshot });
     }
 
@@ -131,6 +135,7 @@ export async function POST(
       resultSummary: body.resultSummary,
       ipAddress,
     });
+    await publishMatchEvent("match_state_changed", snapshot);
     return NextResponse.json({ snapshot });
   } catch (error) {
     return handleApiError(error);
