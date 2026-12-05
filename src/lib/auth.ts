@@ -24,12 +24,19 @@ function maskEmail(email: string): string {
 }
 
 function buildTrustedOrigins(): string[] {
-  const origins = new Set<string>(["http://localhost:3000"]);
+  const origins = new Set<string>([
+    "http://localhost:3000",
+    "https://cricintel-live.vercel.app",
+    "https://cricintel-live-*.vercel.app",
+  ]);
   if (process.env.BETTER_AUTH_URL?.trim()) {
     origins.add(process.env.BETTER_AUTH_URL.trim().replace(/\/+$/, ""));
   }
   if (process.env.VERCEL_URL?.trim()) {
     origins.add(`https://${process.env.VERCEL_URL.trim()}`);
+  }
+  if (process.env.VERCEL_BRANCH_URL?.trim()) {
+    origins.add(`https://${process.env.VERCEL_BRANCH_URL.trim()}`);
   }
   return Array.from(origins);
 }
