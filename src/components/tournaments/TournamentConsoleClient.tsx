@@ -196,6 +196,44 @@ export function TournamentConsoleClient({
     setMatchNumber((n) => n + 1);
   }
 
+  async function handleStatusChange(nextStatus: string) {
+    if (!selectedTid) return;
+    setError(null);
+    setNotice(null);
+    const res = await fetch("/api/tournaments", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        tournamentId: selectedTid,
+        status: nextStatus,
+      }),
+    });
+    const data = (await res.json()) as { tournament?: SimpleTournament; error?: string };
+    if (!res.ok || !data.tournament) {
+      setError(data.error ?? "Failed to update tournament status");
+      return;
+    }
+    setTournaments((prev) =>
+      prev.map((t) => (t.id === selectedTid ? { ...t, status: data.tournament!.status } : t)),
+    );
+    setNotice(`Tournament status updated to ${data.tournament.status}`);
+  }
+
+  async function handleRecomputeStandings() {
+    if (!selectedTid) return;
+    setError(null);
+    setNotice(null);
+    const res = await fetch(`/api/tournaments/${selectedTid}/standings`, {
+      method: "POST",
+    });
+    const data = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      setError(data.error ?? "Failed to recompute standings");
+      return;
+    }
+    setNotice("Points table and NRR recomputed cleanly.");
+  }
+
   async function handleBlobUpload(e: React.FormEvent) {
     e.preventDefault();
     if (!uploadFile || !uploadEntityId) return;
@@ -249,20 +287,54 @@ export function TournamentConsoleClient({
       ) : null}
 
       <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-        <label className="block text-xs font-medium text-slate-400">
-          Active Tournament Context
-        </label>
-        <select
-          value={selectedTid}
-          onChange={(e) => setSelectedTid(e.target.value)}
-          className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
-        >
-          {tournaments.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name} ({t.format} • {t.status})
-            </option>
-          ))}
-        </select>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="min-w-60 flex-1">
+            <label className="block text-xs font-medium text-slate-400">
+              Active Tournament Context
+            </label>
+            <select
+              value={selectedTid}
+              onChange={(e) => setSelectedTid(e.target.value)}
+              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+            >
+              {tournaments.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} ({t.format} • {t.status})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {selectedTid ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Tournament Status"
+                value={tournaments.find((t) => t.id === selectedTid)?.status ?? "active"}
+                onChange={(e) => handleStatusChange(e.target.value)}
+                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              >
+                <option value="draft">Draft</option>
+                <option value="registration">Registration</option>
+                <option value="active">Active</option>
+                <option value="completed">Completed</option>
+                <option value="archived">Archived</option>
+              </select>
+              <button
+                type="button"
+                onClick={handleRecomputeStandings}
+                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-medium text-emerald-300 hover:bg-slate-800"
+              >
+                Recompute NRR Table
+              </button>
+              <a
+                href={`/tournaments/${selectedTid}`}
+                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800"
+              >
+                View Tournament →
+              </a>
+            </div>
+          ) : null}
+        </div>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">

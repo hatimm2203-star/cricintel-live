@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ShieldAlert } from "lucide-react";
 import { getDb } from "@/lib/db";
-import { tournaments } from "@/lib/db/schema";
+import { tournaments, users } from "@/lib/db/schema";
 import { ROLE_PERMISSIONS } from "@/lib/rbac/permissions";
 import {
   getServerSessionContext,
@@ -38,7 +38,12 @@ function pickManageableScope(ctx: SessionContext): {
   };
 }
 
-export default async function AdminRolesPage() {
+export default async function AdminRolesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ userId?: string }>;
+}) {
+  const { userId: initialUserId } = await searchParams;
   const ctx = await getServerSessionContext();
   if (!ctx) {
     redirect("/login?next=/admin/roles");
@@ -67,9 +72,15 @@ export default async function AdminRolesPage() {
   }
 
   const db = getDb();
-  const tournamentList = await db
-    .select({ id: tournaments.id, name: tournaments.name })
-    .from(tournaments);
+  const [tournamentList, userList] = await Promise.all([
+    db.select({ id: tournaments.id, name: tournaments.name }).from(tournaments),
+    scope.isSuperAdmin
+      ? db
+          .select({ id: users.id, name: users.name, email: users.email })
+          .from(users)
+          .limit(200)
+      : Promise.resolve([]),
+  ]);
 
   const initialRows = await listScopedRoleAssignments({
     actor: ctx,
@@ -107,6 +118,8 @@ export default async function AdminRolesPage() {
       <RoleManagementClient
         initialAssignments={mapped}
         tournaments={tournamentList}
+        users={userList}
+        initialTargetUserId={initialUserId ?? ""}
         isSuperAdmin={scope.isSuperAdmin}
       />
     </main>

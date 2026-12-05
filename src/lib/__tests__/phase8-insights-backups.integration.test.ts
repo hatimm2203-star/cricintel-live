@@ -21,6 +21,7 @@ import { GET as insightsGet, POST as insightsPost } from "../../app/api/matches/
 import { GET as notificationsGet, PATCH as notificationsPatch } from "../../app/api/notifications/route";
 import { GET as backupsGet } from "../../app/api/admin/backups/route";
 import { GET as auditGet } from "../../app/api/admin/audit/route";
+import { GET as adminUsersGet, PATCH as adminUsersPatch } from "../../app/api/admin/users/route";
 
 const hasDatabase = Boolean(
   process.env.DATABASE_URL?.trim() && process.env.BETTER_AUTH_SECRET?.trim(),
@@ -44,6 +45,8 @@ describe.skipIf(!hasDatabase)("Phase 8 Standings, AI Insights, Notifications & B
   let matchId = "";
   let adminCookie = "";
   let viewerCookie = "";
+  let adminUserId = "";
+  let viewerUserId = "";
 
   beforeAll(async () => {
     resetAuthInstanceForTests();
@@ -70,6 +73,8 @@ describe.skipIf(!hasDatabase)("Phase 8 Standings, AI Insights, Notifications & B
     const [adm, vwr] = await Promise.all([makeUser("admin"), makeUser("viewer")]);
     adminCookie = adm.cookie;
     viewerCookie = vwr.cookie;
+    adminUserId = adm.id;
+    viewerUserId = vwr.id;
 
     const [t] = await db
       .insert(tournaments)
@@ -222,5 +227,49 @@ describe.skipIf(!hasDatabase)("Phase 8 Standings, AI Insights, Notifications & B
       preferences: { wicketAlerts: boolean };
     };
     expect(notifJson.preferences.wicketAlerts).toBe(false);
+
+    // 6. /api/admin/users requires global super_admin / global role.assign
+    const denyUsersGet = await adminUsersGet(
+      new Request("http://localhost:3000/api/admin/users", {
+        headers: { cookie: adminCookie },
+      }),
+    );
+    expect(denyUsersGet.status).toBe(403);
+
+    const db = getDb();
+    await db
+      .insert(userRoleAssignments)
+      .values({
+        userId: adminUserId,
+        role: "super_admin",
+        scopeType: "global",
+        scopeId: null,
+      })
+      .onConflictDoNothing();
+
+    const superUsersGet = await adminUsersGet(
+      new Request("http://localhost:3000/api/admin/users", {
+        headers: { cookie: adminCookie },
+      }),
+    );
+    expect(superUsersGet.status).toBe(200);
+
+    const suspendViewer = await adminUsersPatch(
+      new Request("http://localhost:3000/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", cookie: adminCookie },
+        body: JSON.stringify({ userId: viewerUserId, isActive: false }),
+      }),
+    );
+    expect(suspendViewer.status).toBe(200);
+
+    const reactivateViewer = await adminUsersPatch(
+      new Request("http://localhost:3000/api/admin/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", cookie: adminCookie },
+        body: JSON.stringify({ userId: viewerUserId, isActive: true }),
+      }),
+    );
+    expect(reactivateViewer.status).toBe(200);
   }, 45_000);
 });

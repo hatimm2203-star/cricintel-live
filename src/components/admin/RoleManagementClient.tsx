@@ -17,14 +17,18 @@ export interface RoleAssignmentRow {
 export function RoleManagementClient({
   initialAssignments,
   tournaments,
+  users = [],
+  initialTargetUserId = "",
   isSuperAdmin,
 }: {
   initialAssignments: RoleAssignmentRow[];
   tournaments: Array<{ id: string; name: string }>;
+  users?: Array<{ id: string; name: string; email: string }>;
+  initialTargetUserId?: string;
   isSuperAdmin: boolean;
 }) {
   const [assignments, setAssignments] = useState<RoleAssignmentRow[]>(initialAssignments);
-  const [targetUserId, setTargetUserId] = useState("");
+  const [targetUserId, setTargetUserId] = useState(initialTargetUserId);
   const [role, setRole] = useState<AppRole>("scorer");
   const [scopeType, setScopeType] = useState<RoleScopeType>(
     isSuperAdmin ? "global" : "tournament",
@@ -113,15 +117,31 @@ export function RoleManagementClient({
 
         <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label className="block text-xs text-slate-400">Target User ID</label>
-            <input
-              type="text"
-              required
-              value={targetUserId}
-              onChange={(e) => setTargetUserId(e.target.value)}
-              placeholder="user id..."
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
-            />
+            <label className="block text-xs text-slate-400">Target User</label>
+            {users.length > 0 ? (
+              <select
+                value={targetUserId}
+                onChange={(e) => setTargetUserId(e.target.value)}
+                required
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              >
+                <option value="">Select user...</option>
+                {users.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name} ({u.email})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                required
+                value={targetUserId}
+                onChange={(e) => setTargetUserId(e.target.value)}
+                placeholder="user id..."
+                className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              />
+            )}
           </div>
 
           <div>
