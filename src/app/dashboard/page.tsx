@@ -47,13 +47,21 @@ export default async function DashboardPage() {
             Operations Console
           </Link>
           {canManageRoles ? (
-            <Link
-              href="/admin/roles"
-              className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
-            >
-              <Shield className="h-3.5 w-3.5" />
-              Role Management
-            </Link>
+            <>
+              <Link
+                href="/admin/roles"
+                className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+              >
+                <Shield className="h-3.5 w-3.5" />
+                Role Management
+              </Link>
+              <Link
+                href="/admin/audit"
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+              >
+                Audit & Backups
+              </Link>
+            </>
           ) : null}
           <SignOutButton />
         </div>

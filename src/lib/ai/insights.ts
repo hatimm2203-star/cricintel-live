@@ -1,0 +1,152 @@
+import { formatOvers } from "../scoring/engine";
+import type { MatchScorecardSnapshot } from "../scoring/service";
+
+export interface MatchInsightPayload {
+  headline: string;
+  source: "deterministic" | "openai";
+  matchSummary: string;
+  keyPerformers: Array<{
+    playerId: string;
+    name: string;
+    role: "batting" | "bowling";
+    statLine: string;
+  }>;
+  momentumNotes: string[];
+  winContext: string;
+}
+
+export function buildDeterministicMatchInsight(
+  snapshot: MatchScorecardSnapshot,
+): MatchInsightPayload {
+  const home = snapshot.teams[snapshot.match.homeTeamId];
+  const away = snapshot.teams[snapshot.match.awayTeamId];
+  const title = `${home?.shortCode ?? "HOME"} vs ${away?.shortCode ?? "AWAY"}`;
+
+  const topBatters = snapshot.innings
+    .flatMap((inn) => inn.battingScorecards)
+    .sort((a, b) => b.runs - a.runs || a.ballsFaced - b.ballsFaced)
+    .slice(0, 2)
+    .map((b) => ({
+      playerId: b.playerId,
+      name: snapshot.players[b.playerId]?.displayName ?? "Batter",
+      role: "batting" as const,
+      statLine: `${b.runs} (${b.ballsFaced}b, ${b.fours}x4, ${b.sixes}x6)`,
+    }));
+
+  const topBowlers = snapshot.innings
+    .flatMap((inn) => inn.bowlingScorecards)
+    .sort((a, b) => b.wickets - a.wickets || a.runsConceded - b.runsConceded)
+    .slice(0, 2)
+    .map((bw) => ({
+      playerId: bw.playerId,
+      name: snapshot.players[bw.playerId]?.displayName ?? "Bowler",
+      role: "bowling" as const,
+      statLine: `${bw.wickets}/${bw.runsConceded} (${formatOvers(
+        bw.legalBalls,
+        snapshot.rules.ballsPerOver,
+      )} ov)`,
+    }));
+
+  const momentumNotes: string[] = [];
+  for (const inn of snapshot.innings) {
+    const team = snapshot.teams[inn.battingTeamId];
+    const overs = inn.legalBalls / snapshot.rules.ballsPerOver;
+    const runRate = overs > 0 ? (inn.totalRuns / overs).toFixed(2) : "0.00";
+    momentumNotes.push(
+      `${team?.shortCode ?? `Inn ${inn.inningsNumber}`}: ${inn.totalRuns}/${inn.totalWickets} in ${inn.oversDisplay} overs (RR ${runRate}, extras ${inn.extrasTotal}).`,
+    );
+  }
+
+  let winContext = "Match awaiting first innings momentum.";
+  if (snapshot.match.resultSummary) {
+    winContext = snapshot.match.resultSummary;
+  } else if (snapshot.innings.length === 2) {
+    const chase = snapshot.innings[1]!;
+    if (chase.targetRuns) {
+      const remainingRuns = Math.max(0, chase.targetRuns - chase.totalRuns);
+      const ballsLeft = Math.max(
+        0,
+        chase.maxOvers * snapshot.rules.ballsPerOver - chase.legalBalls,
+      );
+      winContext =
+        remainingRuns === 0
+          ? "Target reached."
+          : `Need ${remainingRuns} run(s) from ${ballsLeft} ball(s) with ${Math.max(
+              0,
+              10 - chase.totalWickets,
+            )} wicket(s) remaining.`;
+    }
+  }
+
+  return {
+    headline: `${title} — Match Intelligence Brief`,
+    source: "deterministic",
+    matchSummary:
+      snapshot.match.resultSummary ??
+      `${title} (${snapshot.match.status}) at ${snapshot.match.venue}.`,
+    keyPerformers: [...topBatters, ...topBowlers],
+    momentumNotes,
+    winContext,
+  };
+}
+
+export async function generateMatchInsight(
+  snapshot: MatchScorecardSnapshot,
+): Promise<MatchInsightPayload> {
+  const base = buildDeterministicMatchInsight(snapshot);
+  const apiKey = process.env.OPENAI_API_KEY?.trim();
+  if (!apiKey) {
+    return base;
+  }
+
+  try {
+    const res = await fetch("https://api.openai.com/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "gpt-4o-mini",
+        temperature: 0.3,
+        response_format: { type: "json_object" },
+        messages: [
+          {
+            role: "system",
+            content:
+              "You are a cricket match analyst. Summarize strictly from the provided verified JSON scorecard. Return JSON with keys: headline, matchSummary, winContext, momentumNotes (array of short strings).",
+          },
+          {
+            role: "user",
+            content: JSON.stringify({
+              match: snapshot.match,
+              deterministicSummary: base,
+            }),
+          },
+        ],
+      }),
+    });
+
+    if (!res.ok) return base;
+    const data = (await res.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const raw = data.choices?.[0]?.message?.content;
+    if (!raw) return base;
+
+    const parsed = JSON.parse(raw) as Partial<MatchInsightPayload>;
+    return {
+      headline: parsed.headline || base.headline,
+      source: "openai",
+      matchSummary: parsed.matchSummary || base.matchSummary,
+      keyPerformers: base.keyPerformers,
+      momentumNotes:
+        Array.isArray(parsed.momentumNotes) && parsed.momentumNotes.length > 0
+          ? parsed.momentumNotes
+          : base.momentumNotes,
+      winContext: parsed.winContext || base.winContext,
+    };
+  } catch {
+    return base;
+  }
+}

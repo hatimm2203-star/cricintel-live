@@ -5,6 +5,7 @@ import Ably from "ably";
 import { Radio, RefreshCw, BarChart3, ListOrdered, MessageSquare } from "lucide-react";
 import type { MatchScorecardSnapshot } from "@/lib/scoring/service";
 import type { MatchRealtimePayload } from "@/lib/realtime/ably";
+import { buildDeterministicMatchInsight } from "@/lib/ai/insights";
 import { formatOvers } from "@/lib/scoring/engine";
 
 const LIVE_MATCH_STATUSES = new Set([
@@ -163,6 +164,10 @@ export function MatchCenterClient({
   }, [activeInnings]);
 
   const maxOverRuns = Math.max(10, ...overRuns.map((o) => o.runs));
+  const deterministicBrief = useMemo(
+    () => buildDeterministicMatchInsight(snapshot),
+    [snapshot],
+  );
 
   return (
     <div className="space-y-6">
@@ -444,38 +449,62 @@ export function MatchCenterClient({
         </div>
       ) : null}
 
-      {/* Tab 3: Over-by-Over Analytics (SVG Manhattan Chart) */}
+      {/* Tab 3: Over-by-Over Analytics & Match Brief */}
       {activeTab === "analytics" ? (
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-6">
-          <h2 className="text-sm font-semibold text-white">
-            Runs per Over (Manhattan Chart)
-          </h2>
-          {overRuns.length > 0 ? (
-            <div className="mt-6 flex h-48 items-end gap-3 overflow-x-auto border-b border-slate-800 pb-2">
-              {overRuns.map((o) => {
-                const heightPct = Math.max(8, Math.round((o.runs / maxOverRuns) * 100));
-                return (
-                  <div
-                    key={o.over}
-                    className="flex min-w-10 flex-1 flex-col items-center justify-end gap-1"
-                  >
-                    <span className="text-[11px] font-semibold text-emerald-300">
-                      {o.runs}
-                    </span>
+        <div className="space-y-6">
+          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-6">
+            <h2 className="text-sm font-semibold text-white">
+              Runs per Over (Manhattan Chart)
+            </h2>
+            {overRuns.length > 0 ? (
+              <div className="mt-6 flex h-48 items-end gap-3 overflow-x-auto border-b border-slate-800 pb-2">
+                {overRuns.map((o) => {
+                  const heightPct = Math.max(8, Math.round((o.runs / maxOverRuns) * 100));
+                  return (
                     <div
-                      className="w-full max-w-8 rounded-t bg-emerald-500/80"
-                      style={{ height: `${heightPct}%` }}
-                    />
-                    <span className="text-[10px] text-slate-500">Ov {o.over}</span>
-                  </div>
-                );
-              })}
+                      key={o.over}
+                      className="flex min-w-10 flex-1 flex-col items-center justify-end gap-1"
+                    >
+                      <span className="text-[11px] font-semibold text-emerald-300">
+                        {o.runs}
+                      </span>
+                      <div
+                        className="w-full max-w-8 rounded-t bg-emerald-500/80"
+                        style={{ height: `${heightPct}%` }}
+                      />
+                      <span className="text-[10px] text-slate-500">Ov {o.over}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="mt-4 text-xs text-slate-500">
+                Over-by-over analytics populate as deliveries are recorded.
+              </p>
+            )}
+          </div>
+
+          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-6">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-white">
+                {deterministicBrief.headline}
+              </h2>
+              <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-[11px] text-emerald-300">
+                Read-Only Verified Stats
+              </span>
             </div>
-          ) : (
-            <p className="mt-4 text-xs text-slate-500">
-              Over-by-over analytics populate as deliveries are recorded.
+            <p className="mt-2 text-xs text-slate-300">{deterministicBrief.matchSummary}</p>
+            <p className="mt-1 text-xs font-medium text-amber-300">
+              {deterministicBrief.winContext}
             </p>
-          )}
+            {deterministicBrief.momentumNotes.length > 0 ? (
+              <ul className="mt-3 list-disc space-y-1 pl-4 text-xs text-slate-400">
+                {deterministicBrief.momentumNotes.map((note, idx) => (
+                  <li key={idx}>{note}</li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
         </div>
       ) : null}
     </div>

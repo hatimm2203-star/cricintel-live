@@ -1,14 +1,15 @@
 import Link from "next/link";
 import Image from "next/image";
 import { notFound } from "next/navigation";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
-import { Shield, Users, CalendarDays, ClipboardList } from "lucide-react";
+import { Shield, Users, CalendarDays, ClipboardList, BarChart2 } from "lucide-react";
 import { getDb } from "@/lib/db";
 import {
   matches,
   mediaAssets,
   players,
+  standings,
   teamSquadMembers,
   teams,
   tournamentRules,
@@ -105,6 +106,12 @@ export default async function TournamentDetailPage({
     .from(matches)
     .where(eq(matches.tournamentId, tournament.id))
     .orderBy(asc(matches.matchNumber), asc(matches.scheduledStart));
+
+  const standingsRows = await db
+    .select()
+    .from(standings)
+    .where(eq(standings.tournamentId, tournament.id))
+    .orderBy(desc(standings.points), desc(standings.won), desc(standings.netRunRate));
 
   const teamMap = new Map(enrolledTeams.map((t) => [t.id, t]));
 
@@ -263,6 +270,59 @@ export default async function TournamentDetailPage({
               No fixtures scheduled yet.
             </div>
           ) : null}
+        </div>
+      </section>
+
+      <section className="mt-10">
+        <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-slate-400">
+          <BarChart2 className="h-4 w-4 text-emerald-400" />
+          Points Table & Net Run Rate
+        </h2>
+        <div className="mt-4 overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/70">
+          <table className="w-full text-left text-xs">
+            <thead className="border-b border-slate-800 bg-slate-950/60 text-slate-400">
+              <tr>
+                <th className="px-4 py-3">Team</th>
+                <th className="px-4 py-3 text-right">P</th>
+                <th className="px-4 py-3 text-right">W</th>
+                <th className="px-4 py-3 text-right">L</th>
+                <th className="px-4 py-3 text-right">T</th>
+                <th className="px-4 py-3 text-right">NR</th>
+                <th className="px-4 py-3 text-right">NRR</th>
+                <th className="px-4 py-3 text-right">Pts</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/80">
+              {standingsRows.map((row) => {
+                const t = teamMap.get(row.teamId);
+                return (
+                  <tr key={row.id}>
+                    <td className="px-4 py-3 font-semibold text-white">
+                      {t?.name ?? "Team"} ({t?.shortCode ?? ""})
+                    </td>
+                    <td className="px-4 py-3 text-right text-slate-300">{row.played}</td>
+                    <td className="px-4 py-3 text-right text-slate-300">{row.won}</td>
+                    <td className="px-4 py-3 text-right text-slate-300">{row.lost}</td>
+                    <td className="px-4 py-3 text-right text-slate-300">{row.tied}</td>
+                    <td className="px-4 py-3 text-right text-slate-300">{row.noResult}</td>
+                    <td className="px-4 py-3 text-right font-mono text-slate-200">
+                      {Number(row.netRunRate) >= 0 ? `+${row.netRunRate}` : row.netRunRate}
+                    </td>
+                    <td className="px-4 py-3 text-right font-bold text-emerald-300">
+                      {row.points}
+                    </td>
+                  </tr>
+                );
+              })}
+              {standingsRows.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-4 py-4 text-center text-slate-500">
+                    Standings initialize as teams enroll and matches complete.
+                  </td>
+                </tr>
+              ) : null}
+            </tbody>
+          </table>
         </div>
       </section>
 
