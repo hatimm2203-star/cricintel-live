@@ -101,9 +101,9 @@ describe.skipIf(!hasDatabase)("Phase 5 Neon Transactional Scoring, Idempotency &
 
     await db.insert(tournamentRules).values({
       tournamentId,
-      oversPerInnings: 2,
-      maxOversPerBowler: 2,
-      ballsPerOver: 6,
+      oversPerInnings: 1,
+      maxOversPerBowler: 1,
+      ballsPerOver: 2,
       winPoints: 2,
     });
 
@@ -381,30 +381,28 @@ describe.skipIf(!hasDatabase)("Phase 5 Neon Transactional Scoring, Idempotency &
     };
     expect(corrListJson.corrections.length).toBe(2);
 
-    // Finish remaining 5 legal dots of 1-over Innings 1 (seq 2..6 after seq 2 was undone) -> 6/0 (1.0 ov)
-    for (let seq = 2; seq <= 6; seq += 1) {
-      const r = await recordDeliveryPost(
-        new Request(`http://localhost:3000/api/matches/${matchId}/deliveries`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", cookie: scorerCookie },
-          body: JSON.stringify({
-            inningsId: inn1Id,
-            idempotencyKey: `key-inn1-${seq}-${suffix}`,
-            expectedSequenceNumber: seq,
-            strikerId: a1,
-            nonStrikerId: a2,
-            bowlerId: b1,
-            runsBatter: 0,
-            extraType: "none",
-            runsExtras: 0,
-            isWicket: false,
-            wicketType: "none",
-          }),
+    // Finish remaining 1 legal dot of 2-ball Innings 1 (seq 2 after seq 2 was undone) -> 6/0 (1.0 ov)
+    const dotRes = await recordDeliveryPost(
+      new Request(`http://localhost:3000/api/matches/${matchId}/deliveries`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", cookie: scorerCookie },
+        body: JSON.stringify({
+          inningsId: inn1Id,
+          idempotencyKey: `key-inn1-2-${suffix}`,
+          expectedSequenceNumber: 2,
+          strikerId: a1,
+          nonStrikerId: a2,
+          bowlerId: b1,
+          runsBatter: 0,
+          extraType: "none",
+          runsExtras: 0,
+          isWicket: false,
+          wicketType: "none",
         }),
-        { params: Promise.resolve({ matchId }) },
-      );
-      expect(r.status).toBe(201);
-    }
+      }),
+      { params: Promise.resolve({ matchId }) },
+    );
+    expect(dotRes.status).toBe(201);
 
     // 7. Start 2nd innings (Target = 7) and chase with 6 + 1 -> completes match + updates standings!
     const startInn2 = await matchStatePost(

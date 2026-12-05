@@ -799,33 +799,35 @@ export async function recordDeliveryTransaction(params: RecordDeliveryParams): P
     }
 
     const latestMeta = replayed.deliveriesMeta[replayed.deliveriesMeta.length - 1]!;
-    await tx.insert(commentaryEvents).values({
-      matchId: params.matchId,
-      inningsId: params.inningsId,
-      deliveryId: inserted.id,
-      sequenceNumber: expectedSeq,
-      overLabel: latestMeta.overLabel,
-      text: latestMeta.commentaryText,
-      isHighlight: latestMeta.isHighlight,
-      authorType: "engine",
-      createdBy: params.actorUserId,
-    });
-
-    await tx.insert(auditLogs).values({
-      actorUserId: params.actorUserId,
-      action: "scoring.delivery_recorded",
-      resourceType: "delivery",
-      resourceId: inserted.id,
-      metadataJson: {
+    const [commentaryInsert, auditInsert] = [
+      tx.insert(commentaryEvents).values({
         matchId: params.matchId,
         inningsId: params.inningsId,
+        deliveryId: inserted.id,
         sequenceNumber: expectedSeq,
-        runsTotal: inserted.totalRunsOnBall,
-        extraType: inserted.extraType,
-        isWicket: inserted.isWicket,
-      },
-      ipAddress: params.ipAddress ?? null,
-    });
+        overLabel: latestMeta.overLabel,
+        text: latestMeta.commentaryText,
+        isHighlight: latestMeta.isHighlight,
+        authorType: "engine",
+        createdBy: params.actorUserId,
+      }),
+      tx.insert(auditLogs).values({
+        actorUserId: params.actorUserId,
+        action: "scoring.delivery_recorded",
+        resourceType: "delivery",
+        resourceId: inserted.id,
+        metadataJson: {
+          matchId: params.matchId,
+          inningsId: params.inningsId,
+          sequenceNumber: expectedSeq,
+          runsTotal: inserted.totalRunsOnBall,
+          extraType: inserted.extraType,
+          isWicket: inserted.isWicket,
+        },
+        ipAddress: params.ipAddress ?? null,
+      }),
+    ];
+    await Promise.all([commentaryInsert, auditInsert]);
 
     const snapshot = await buildMatchScorecardSnapshot(tx, params.matchId);
     return {

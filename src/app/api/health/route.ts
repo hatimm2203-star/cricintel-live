@@ -8,16 +8,14 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const readiness = getServiceReadiness();
   let databaseReachable: boolean | null = null;
-  let databaseError: string | null = null;
 
   if (readiness.database) {
     try {
       const db = getDb();
       await db.execute(sql`SELECT 1`);
       databaseReachable = true;
-    } catch (error) {
+    } catch {
       databaseReachable = false;
-      databaseError = error instanceof Error ? error.message : "Database ping failed";
     }
   }
 
@@ -26,12 +24,11 @@ export async function GET() {
   return NextResponse.json(
     {
       service: "cricintel-live",
-      phase: 1,
+      phase: 9,
       ok,
       timestamp: new Date().toISOString(),
       readiness,
       databaseReachable,
-      ...(databaseError ? { databaseError } : {}),
     },
     { status: ok ? 200 : 503 },
   );

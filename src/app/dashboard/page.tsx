@@ -2,6 +2,10 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Shield, Lock, Trophy } from "lucide-react";
 import { SignOutButton } from "@/components/auth/SignOutButton";
+import { NotificationPrefsClient } from "@/components/notifications/NotificationPrefsClient";
+import { getDb } from "@/lib/db";
+import { notificationPreferences } from "@/lib/db/schema";
+import { eq } from "drizzle-orm";
 import { getServerSessionContext } from "@/lib/rbac/server";
 import { ROLE_PERMISSIONS } from "@/lib/rbac/permissions";
 
@@ -18,6 +22,20 @@ export default async function DashboardPage() {
       ROLE_PERMISSIONS[a.role].includes("*") ||
       ROLE_PERMISSIONS[a.role].includes("role.assign"),
   );
+
+  const db = getDb();
+  const [prefRow] = await db
+    .select()
+    .from(notificationPreferences)
+    .where(eq(notificationPreferences.userId, ctx.user.id))
+    .limit(1);
+
+  const initialPrefs = {
+    matchStart: prefRow?.matchStart ?? true,
+    wicketAlerts: prefRow?.wicketAlerts ?? true,
+    milestones: prefRow?.milestones ?? true,
+    officialUpdates: prefRow?.officialUpdates ?? true,
+  };
 
   return (
     <main className="mx-auto min-h-screen max-w-5xl px-6 py-12">
@@ -98,7 +116,7 @@ export default async function DashboardPage() {
         </div>
       </section>
 
-      <section className="mt-10 grid gap-4 sm:grid-cols-2">
+      <section className="mt-10 grid gap-4 sm:grid-cols-3">
         <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-5">
           <div className="flex items-center gap-2 text-sm font-semibold text-white">
             <Lock className="h-4 w-4 text-emerald-400" />
@@ -120,6 +138,7 @@ export default async function DashboardPage() {
             scoring plug directly into these scoped roles in Phases 4–6.
           </p>
         </div>
+        <NotificationPrefsClient initialPrefs={initialPrefs} />
       </section>
     </main>
   );

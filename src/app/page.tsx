@@ -42,7 +42,7 @@ export default function HomePage() {
     <main className="mx-auto flex min-h-screen max-w-5xl flex-col justify-center px-6 py-16">
       <div className="mb-8 inline-flex w-fit items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1 text-xs font-medium text-emerald-300">
         <Activity className="h-3.5 w-3.5" />
-        Phase 4 Active — Tournaments, Squads & Vercel Blob Media
+        CricIntel Live — Transactional Scoring & Tournament Platform
       </div>
 
       <h1 className="text-4xl font-bold tracking-tight text-white sm:text-5xl">
