@@ -44,6 +44,10 @@ export interface SessionContext {
   assignments: ScopedRoleAssignment[];
 }
 
+export function isSimpleTournamentMode(): boolean {
+  return process.env.SIMPLE_TOURNAMENT_MODE?.trim().toLowerCase() === "true";
+}
+
 export async function loadActiveAssignmentsForUser(
   userId: string,
 ): Promise<ScopedRoleAssignment[]> {
@@ -61,6 +65,29 @@ export async function loadActiveAssignmentsForUser(
 
   const now = new Date();
   const active = rows.filter((row) => isAssignmentActive(row, now));
+
+  if (isSimpleTournamentMode()) {
+    const simpleRoles: AppRole[] = [
+      "tournament_admin",
+      "scorer",
+      "umpire",
+      "match_referee",
+      "team_manager",
+      "captain",
+      "coach_analyst",
+    ];
+    for (const simpleRole of simpleRoles) {
+      if (!active.some((a) => a.role === simpleRole && a.scopeType === "global")) {
+        active.push({
+          id: `simple-mode-${simpleRole}`,
+          role: simpleRole,
+          scopeType: "global",
+          scopeId: null,
+          expiresAt: null,
+        });
+      }
+    }
+  }
 
   // Every active authenticated user always retains baseline global viewer read rights
   if (!active.some((a) => a.role === "viewer" && a.scopeType === "global")) {

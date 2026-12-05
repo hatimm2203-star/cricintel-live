@@ -42,9 +42,8 @@ export function TournamentConsoleClient({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Create Tournament state
+  // Create Tournament state (slug auto-generated from name + season)
   const [tName, setTName] = useState("");
-  const [tSlug, setTSlug] = useState("");
   const [tSeason, setTSeason] = useState("2026");
   const [tFormat, setTFormat] = useState<"T20" | "ODI" | "T10" | "Custom">("T20");
   const [tOvers, setTOvers] = useState(20);
@@ -53,18 +52,18 @@ export function TournamentConsoleClient({
   const [teamName, setTeamName] = useState("");
   const [teamCode, setTeamCode] = useState("");
 
-  // Create Player & Add to Squad state
-  const [playerName, setPlayerName] = useState("");
-  const [playerDisplay, setPlayerDisplay] = useState("");
+  // Quick Add Players (supports single name or comma/newline-separated list)
+  const [playerNamesBulk, setPlayerNamesBulk] = useState("");
   const [playerRole, setPlayerRole] = useState<
     "batter" | "bowler" | "all_rounder" | "wicketkeeper_batter"
-  >("batter");
+  >("all_rounder");
 
   // Schedule Match state
   const [homeTeamId, setHomeTeamId] = useState(initialTeams[0]?.id ?? "");
   const [awayTeamId, setAwayTeamId] = useState(initialTeams[1]?.id ?? initialTeams[0]?.id ?? "");
-  const [venue, setVenue] = useState("Central Ground");
+  const [venue, setVenue] = useState("Main Cricket Ground");
   const [matchNumber, setMatchNumber] = useState(2);
+  const [lastMatchId, setLastMatchId] = useState<string | null>(null);
 
   // Blob Media Upload state
   const [uploadEntityType, setUploadEntityType] = useState<"team_logo" | "player_photo">(
@@ -77,12 +76,18 @@ export function TournamentConsoleClient({
     e.preventDefault();
     setError(null);
     setNotice(null);
+    const autoSlug =
+      `${tName}-${tSeason}`
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 72) || `cup-${Date.now()}`;
     const res = await fetch("/api/tournaments", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         name: tName,
-        slug: tSlug,
+        slug: autoSlug,
         season: tSeason,
         format: tFormat,
         status: "active",
@@ -97,7 +102,6 @@ export function TournamentConsoleClient({
     setTournaments((prev) => [data.tournament!, ...prev]);
     setSelectedTid(data.tournament.id);
     setTName("");
-    setTSlug("");
     setNotice(`Created tournament ${data.tournament.name}`);
   }
 
@@ -130,26 +134,40 @@ export function TournamentConsoleClient({
     e.preventDefault();
     setError(null);
     setNotice(null);
-    const res = await fetch("/api/players", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        fullName: playerName,
-        displayName: playerDisplay || playerName,
-        playingRole: playerRole,
-        tournamentId: selectedTid || undefined,
-        teamId: selectedTeamId || undefined,
-      }),
-    });
-    const data = (await res.json()) as { player?: SimplePlayer; error?: string };
-    if (!res.ok || !data.player) {
-      setError(data.error ?? "Failed to create player");
+    const names = playerNamesBulk
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 2);
+
+    if (names.length === 0) {
+      setError("Enter at least one player name (2+ characters).");
       return;
     }
-    setPlayers((prev) => [...prev, data.player!]);
-    setPlayerName("");
-    setPlayerDisplay("");
-    setNotice(`Registered ${data.player.displayName} into squad`);
+
+    const added: SimplePlayer[] = [];
+    for (const fullName of names) {
+      const res = await fetch("/api/players", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName,
+          displayName: fullName,
+          playingRole: playerRole,
+          tournamentId: selectedTid || undefined,
+          teamId: selectedTeamId || undefined,
+        }),
+      });
+      const data = (await res.json()) as { player?: SimplePlayer; error?: string };
+      if (!res.ok || !data.player) {
+        setError(data.error ?? `Failed adding ${fullName}`);
+        return;
+      }
+      added.push(data.player);
+    }
+
+    setPlayers((prev) => [...prev, ...added]);
+    setPlayerNamesBulk("");
+    setNotice(`Registered ${added.length} player(s) into squad`);
   }
 
   async function handleCreateMatch(e: React.FormEvent) {
@@ -165,7 +183,7 @@ export function TournamentConsoleClient({
         awayTeamId,
         matchNumber: Number(matchNumber),
         venue,
-        scheduledStart: new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+        scheduledStart: new Date().toISOString(),
       }),
     });
     const data = (await res.json()) as { match?: { id: string; matchNumber: number }; error?: string };
@@ -173,6 +191,7 @@ export function TournamentConsoleClient({
       setError(data.error ?? "Failed to schedule fixture");
       return;
     }
+    setLastMatchId(data.match.id);
     setNotice(`Scheduled Match #${data.match.matchNumber}`);
     setMatchNumber((n) => n + 1);
   }
@@ -216,8 +235,16 @@ export function TournamentConsoleClient({
         </div>
       ) : null}
       {notice ? (
-        <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs text-emerald-200">
-          {notice}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs text-emerald-200">
+          <span>{notice}</span>
+          {lastMatchId ? (
+            <a
+              href={`/scorer/${lastMatchId}`}
+              className="rounded-lg bg-emerald-500 px-3 py-1.5 font-semibold text-slate-950 hover:bg-emerald-400"
+            >
+              Open Scorer Desk →
+            </a>
+          ) : null}
         </div>
       ) : null}
 
@@ -250,19 +277,12 @@ export function TournamentConsoleClient({
             </h2>
             <input
               required
-              placeholder="Tournament name"
+              placeholder="Tournament name (e.g. Weekend Champions T20)"
               value={tName}
               onChange={(e) => setTName(e.target.value)}
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
             />
-            <div className="grid grid-cols-2 gap-3">
-              <input
-                required
-                placeholder="slug-lowercase"
-                value={tSlug}
-                onChange={(e) => setTSlug(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
-              />
+            <div className="grid grid-cols-3 gap-3">
               <input
                 required
                 placeholder="Season"
@@ -270,8 +290,6 @@ export function TournamentConsoleClient({
                 onChange={(e) => setTSeason(e.target.value)}
                 className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
               />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
               <select
                 value={tFormat}
                 onChange={(e) => setTFormat(e.target.value as "T20" | "ODI" | "T10" | "Custom")}
@@ -335,7 +353,9 @@ export function TournamentConsoleClient({
           onSubmit={handleCreatePlayer}
           className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/70 p-5"
         >
-          <h2 className="text-sm font-semibold text-white">Register Player into Squad</h2>
+          <h2 className="text-sm font-semibold text-white">
+            Add Players to Squad (1 or Comma-Separated)
+          </h2>
           <select
             value={selectedTeamId}
             onChange={(e) => setSelectedTeamId(e.target.value)}
@@ -347,21 +367,14 @@ export function TournamentConsoleClient({
               </option>
             ))}
           </select>
-          <div className="grid grid-cols-2 gap-3">
-            <input
-              required
-              placeholder="Full name"
-              value={playerName}
-              onChange={(e) => setPlayerName(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
-            />
-            <input
-              placeholder="Display name (A. Sharma)"
-              value={playerDisplay}
-              onChange={(e) => setPlayerDisplay(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
-            />
-          </div>
+          <textarea
+            required
+            rows={2}
+            placeholder="e.g. Aarav Sharma, Rohan Verma, Kabir Khan"
+            value={playerNamesBulk}
+            onChange={(e) => setPlayerNamesBulk(e.target.value)}
+            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+          />
           <select
             value={playerRole}
             onChange={(e) =>
@@ -371,16 +384,16 @@ export function TournamentConsoleClient({
             }
             className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
           >
+            <option value="all_rounder">All-Rounder (Default)</option>
             <option value="batter">Batter</option>
             <option value="bowler">Bowler</option>
-            <option value="all_rounder">All-Rounder</option>
             <option value="wicketkeeper_batter">Wicketkeeper-Batter</option>
           </select>
           <button
             type="submit"
             className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
           >
-            Add Player to Squad
+            Add Player(s) to Squad
           </button>
         </form>
 

@@ -11,6 +11,7 @@ import {
   ArrowLeftRight,
   Play,
   History,
+  ExternalLink,
 } from "lucide-react";
 import type { ExtraType, WicketType } from "@/lib/scoring/engine";
 import type { MatchScorecardSnapshot } from "@/lib/scoring/service";
@@ -455,6 +456,15 @@ export function ScorerDeskClient({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={`/matches/${matchId}`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            Watch Live Page
+          </a>
           <button
             type="button"
             disabled={!effectiveOnline || pendingQueue.length === 0 || syncing}
