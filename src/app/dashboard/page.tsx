@@ -32,7 +32,20 @@ export default async function DashboardPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            href="/tournaments"
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+          >
+            <Trophy className="h-3.5 w-3.5 text-emerald-400" />
+            Tournaments
+          </Link>
+          <Link
+            href="/tournaments/manage"
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+          >
+            Operations Console
+          </Link>
           {canManageRoles ? (
             <Link
               href="/admin/roles"

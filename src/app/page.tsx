@@ -42,7 +42,7 @@ export default function HomePage() {
     <main className="mx-auto flex min-h-screen max-w-5xl flex-col justify-center px-6 py-16">
       <div className="mb-8 inline-flex w-fit items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1 text-xs font-medium text-emerald-300">
         <Activity className="h-3.5 w-3.5" />
-        Phase 3 Active — Better Auth & Scoped RBAC
+        Phase 4 Active — Tournaments, Squads & Vercel Blob Media
       </div>
 
       <h1 className="text-4xl font-bold tracking-tight text-white sm:text-5xl">
@@ -56,10 +56,16 @@ export default function HomePage() {
 
       <div className="mt-7 flex flex-wrap gap-3">
         <Link
-          href="/login"
+          href="/tournaments"
           className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400"
         >
-          Sign in <ArrowRight className="h-4 w-4" />
+          Tournaments Hub <ArrowRight className="h-4 w-4" />
+        </Link>
+        <Link
+          href="/login"
+          className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-sm font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800"
+        >
+          Sign in
         </Link>
         <Link
           href="/register"
