@@ -1,0 +1,24 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.*
+
+# Next.js
+/.next/
+/out/
+/build
+next-env.d.ts
+
+# Local Env & Vercel
+.env
+.env*.local
+.vercel
+
+# Debug & Coverage
+npm-debug.log*
+coverage/
+*.tsbuildinfo
+
+# OS
+.DS_Store
+Thumbs.db
