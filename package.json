@@ -17,6 +17,8 @@
     "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
+    "@neon/config": "^1.14.17",
+    "@neon/env": "^2.1.20",
     "@neondatabase/serverless": "^1.0.2",
     "@vercel/blob": "^2.0.0",
     "ably": "^2.11.0",
