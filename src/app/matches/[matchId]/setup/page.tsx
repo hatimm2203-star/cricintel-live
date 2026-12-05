@@ -13,7 +13,7 @@ import {
   users,
 } from "@/lib/db/schema";
 import { isAssignmentAuthorized } from "@/lib/rbac/guard";
-import { getServerSessionContext } from "@/lib/rbac/server";
+import { getServerSessionContext, isGlobalSuperAdmin } from "@/lib/rbac/server";
 import { MatchSetupClient } from "@/components/matches/MatchSetupClient";
 
 export const dynamic = "force-dynamic";
@@ -169,6 +169,7 @@ export default async function MatchSetupPage({
         canLockXi={canLockXi}
         canSubmitHomeXi={canSubmitHomeXi}
         canSubmitAwayXi={canSubmitAwayXi}
+        isSuperAdmin={Boolean(ctx && isGlobalSuperAdmin(ctx.assignments))}
       />
     </main>
   );

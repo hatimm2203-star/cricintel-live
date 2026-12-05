@@ -29,6 +29,7 @@ export function MatchSetupClient({
   canLockXi,
   canSubmitHomeXi,
   canSubmitAwayXi,
+  isSuperAdmin = false,
 }: {
   matchId: string;
   homeTeam: { id: string; name: string; shortCode: string };
@@ -42,6 +43,7 @@ export function MatchSetupClient({
   canLockXi: boolean;
   canSubmitHomeXi: boolean;
   canSubmitAwayXi: boolean;
+  isSuperAdmin?: boolean;
 }) {
   const [locked, setLocked] = useState(initialLocked);
   const [homeSelected, setHomeSelected] = useState<string[]>(initialXiPlayerIds.home);
@@ -195,7 +197,7 @@ export function MatchSetupClient({
                     <span className="flex items-center gap-2">
                       <input
                         type="checkbox"
-                        disabled={!panel.canSubmit || locked}
+                        disabled={!panel.canSubmit || (locked && !isSuperAdmin)}
                         checked={isChecked}
                         onChange={() => togglePlayer(panel.side, p.playerId)}
                       />
@@ -213,7 +215,7 @@ export function MatchSetupClient({
             {panel.canSubmit ? (
               <button
                 type="button"
-                disabled={locked || panel.selected.length === 0}
+                disabled={(locked && !isSuperAdmin) || panel.selected.length === 0}
                 onClick={() => submitXi(panel.team.id, panel.selected)}
                 className="mt-4 inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-40"
               >

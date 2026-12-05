@@ -44,12 +44,39 @@ export interface SessionContext {
   assignments: ScopedRoleAssignment[];
 }
 
+export const DEFAULT_SUPER_ADMIN_EMAILS = ["hatimm2203@gmail.com"] as const;
+
+export function getConfiguredSuperAdminEmails(): string[] {
+  const emails = new Set<string>(DEFAULT_SUPER_ADMIN_EMAILS);
+  const rawExtra = process.env.SUPER_ADMIN_EMAILS?.trim();
+  if (rawExtra) {
+    for (const part of rawExtra.split(",")) {
+      const normalized = part.trim().toLowerCase();
+      if (normalized) emails.add(normalized);
+    }
+  }
+  return Array.from(emails);
+}
+
+export function isSuperAdminEmail(email: string | null | undefined): boolean {
+  if (!email) return false;
+  return getConfiguredSuperAdminEmails().includes(email.trim().toLowerCase());
+}
+
+export function isGlobalSuperAdmin(assignments: readonly ScopedRoleAssignment[]): boolean {
+  const now = new Date();
+  return assignments.some(
+    (a) => a.role === "super_admin" && a.scopeType === "global" && isAssignmentActive(a, now),
+  );
+}
+
 export function isSimpleTournamentMode(): boolean {
   return process.env.SIMPLE_TOURNAMENT_MODE?.trim().toLowerCase() === "true";
 }
 
 export async function loadActiveAssignmentsForUser(
   userId: string,
+  userEmail?: string | null,
 ): Promise<ScopedRoleAssignment[]> {
   const db = getDb();
   const rows = await db
@@ -63,8 +90,31 @@ export async function loadActiveAssignmentsForUser(
     .from(userRoleAssignments)
     .where(eq(userRoleAssignments.userId, userId));
 
+  let resolvedEmail = userEmail;
+  if (resolvedEmail === undefined) {
+    const [userRow] = await db
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    resolvedEmail = userRow?.email ?? null;
+  }
+
   const now = new Date();
   const active = rows.filter((row) => isAssignmentActive(row, now));
+
+  if (
+    isSuperAdminEmail(resolvedEmail) &&
+    !active.some((a) => a.role === "super_admin" && a.scopeType === "global")
+  ) {
+    active.unshift({
+      id: "super-admin-root",
+      role: "super_admin",
+      scopeType: "global",
+      scopeId: null,
+      expiresAt: null,
+    });
+  }
 
   if (isSimpleTournamentMode()) {
     const simpleRoles: AppRole[] = [
@@ -138,12 +188,19 @@ export async function getServerSessionContext(
     )
     .limit(1);
 
-  if (!activeSessionUser || !activeSessionUser.isActive) {
+  const isRootSuperAdmin = isSuperAdminEmail(activeSessionUser?.email);
+  if (!activeSessionUser || (!activeSessionUser.isActive && !isRootSuperAdmin)) {
     return null;
   }
 
-  const assignments = await loadActiveAssignmentsForUser(activeSessionUser.id);
-  return { user: activeSessionUser, assignments };
+  const normalizedUser = isRootSuperAdmin
+    ? { ...activeSessionUser, isActive: true }
+    : activeSessionUser;
+  const assignments = await loadActiveAssignmentsForUser(
+    normalizedUser.id,
+    normalizedUser.email,
+  );
+  return { user: normalizedUser, assignments };
 }
 
 export async function requireAuthSession(
@@ -315,6 +372,20 @@ export async function revokeScopedRole(params: {
 
   if (!existing) {
     throw new AuthGuardError(404, "Role assignment not found");
+  }
+
+  if (existing.role === "super_admin" && existing.scopeType === "global") {
+    const [targetUser] = await db
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, existing.userId))
+      .limit(1);
+    if (isSuperAdminEmail(targetUser?.email)) {
+      throw new AuthGuardError(
+        403,
+        "Forbidden: protected root super_admin assignment cannot be revoked",
+      );
+    }
   }
 
   const targetScope: TargetScope = {

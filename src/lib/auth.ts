@@ -15,6 +15,7 @@ import {
 } from "./db/schema";
 import { getAppBaseUrl } from "./env";
 import { getPasswordResetDispatchHook } from "./auth-reset-hook";
+import { isSuperAdminEmail } from "./rbac/server";
 
 function maskEmail(email: string): string {
   const [local, domain] = email.split("@");
@@ -129,6 +130,26 @@ function createAuthInstance() {
       user: {
         create: {
           after: async (user) => {
+            if (isSuperAdminEmail(user.email)) {
+              await db
+                .insert(userRoleAssignments)
+                .values({
+                  userId: user.id,
+                  role: "super_admin",
+                  scopeType: "global",
+                  scopeId: null,
+                })
+                .onConflictDoNothing();
+
+              await db.insert(auditLogs).values({
+                actorUserId: user.id,
+                action: "rbac.super_admin_bootstrapped",
+                resourceType: "user",
+                resourceId: user.id,
+                metadataJson: { emailMasked: maskEmail(user.email) },
+              });
+            }
+
             await db
               .insert(userRoleAssignments)
               .values({
@@ -152,10 +173,33 @@ function createAuthInstance() {
         create: {
           before: async (session) => {
             const [row] = await db
-              .select({ isActive: users.isActive })
+              .select({
+                id: users.id,
+                email: users.email,
+                isActive: users.isActive,
+              })
               .from(users)
               .where(eq(users.id, session.userId))
               .limit(1);
+
+            if (row && isSuperAdminEmail(row.email)) {
+              if (!row.isActive) {
+                await db
+                  .update(users)
+                  .set({ isActive: true })
+                  .where(eq(users.id, row.id));
+              }
+              await db
+                .insert(userRoleAssignments)
+                .values({
+                  userId: row.id,
+                  role: "super_admin",
+                  scopeType: "global",
+                  scopeId: null,
+                })
+                .onConflictDoNothing();
+              return;
+            }
 
             if (row && !row.isActive) {
               throw new APIError("FORBIDDEN", {

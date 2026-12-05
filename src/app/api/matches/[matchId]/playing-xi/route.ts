@@ -12,6 +12,7 @@ import {
 import { getClientIp, handleApiError } from "@/lib/http";
 import {
   AuthGuardError,
+  isGlobalSuperAdmin,
   requireScopedPermission,
 } from "@/lib/rbac/server";
 
@@ -125,7 +126,7 @@ export async function POST(
       throw new AuthGuardError(400, "Team is not participating in this match");
     }
 
-    if (match.playingXiLocked) {
+    if (match.playingXiLocked && !isGlobalSuperAdmin(actor.assignments)) {
       throw new AuthGuardError(403, "Playing XI is locked by match officials");
     }
 
