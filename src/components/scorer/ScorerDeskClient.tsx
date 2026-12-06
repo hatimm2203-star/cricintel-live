@@ -50,6 +50,13 @@ interface CorrectionRecord {
   createdAt: string;
 }
 
+const FREE_HIT_LEGAL_WICKETS = new Set<WicketType>([
+  "run_out",
+  "retired_hurt",
+  "retired_out",
+  "obstructing_field",
+]);
+
 function subscribeOnlineStatus(callback: () => void) {
   window.addEventListener("online", callback);
   window.addEventListener("offline", callback);
@@ -124,7 +131,10 @@ export function ScorerDeskClient({
   const [editReason, setEditReason] = useState("Scorer ball correction");
   const [savingEdit, setSavingEdit] = useState(false);
   const [liveTransport, setLiveTransport] = useState<"idle" | "ably" | "polling">("idle");
+  const [syncPaused, setSyncPaused] = useState(false);
   const lastSeqRef = useRef<number>(0);
+  const syncInFlightRef = useRef(false);
+  const resyncRequestedRef = useRef(false);
 
   // YouTube Broadcast Control state
   const [ytUrl, setYtUrl] = useState(initialSnapshot.match.youtubeLiveUrl ?? "");
@@ -211,29 +221,52 @@ export function ScorerDeskClient({
     resolvedOpenStriker !== resolvedOpenNonStriker &&
     Boolean(resolvedOpenBowler);
 
-  const syncQueueNow = useCallback(async () => {
-    if (!effectiveOnline) return;
-    setSyncing(true);
-    setErrorMessage(null);
-    try {
-      const result = await drainOfflineOutbox({ matchId, outbox });
-      const remaining = await outbox.listPendingDeliveries(matchId);
-      setPendingQueue(remaining);
+  const syncQueueNow = useCallback(
+    async (forceRetry = false) => {
+      if (!effectiveOnline) return;
+      if (syncInFlightRef.current) {
+        resyncRequestedRef.current = true;
+        return;
+      }
+      if (forceRetry) {
+        setSyncPaused(false);
+      }
+      syncInFlightRef.current = true;
+      setSyncing(true);
+      setErrorMessage(null);
+      try {
+        let shouldContinue = false;
+        do {
+          resyncRequestedRef.current = false;
+          const result = await drainOfflineOutbox({ matchId, outbox });
+          const remaining = await outbox.listPendingDeliveries(matchId);
+          setPendingQueue(remaining);
 
-      if (result.latestSnapshot) {
-        setServerSnapshot(result.latestSnapshot);
+          if (result.latestSnapshot) {
+            setServerSnapshot(result.latestSnapshot);
+          }
+          if (result.conflict) {
+            setConflict(result.conflict);
+            shouldContinue = false;
+          } else if (result.networkError) {
+            setErrorMessage(`Sync paused: ${result.networkError}`);
+            setSyncPaused(true);
+            shouldContinue = false;
+          } else {
+            setSyncPaused(false);
+            if (result.syncedCount > 0) {
+              setStatusMessage(`Synced ${result.syncedCount} delivery event(s) cleanly.`);
+            }
+            shouldContinue = resyncRequestedRef.current && remaining.length > 0;
+          }
+        } while (shouldContinue);
+      } finally {
+        syncInFlightRef.current = false;
+        setSyncing(false);
       }
-      if (result.conflict) {
-        setConflict(result.conflict);
-      } else if (result.networkError) {
-        setErrorMessage(`Sync paused: ${result.networkError}`);
-      } else if (result.syncedCount > 0) {
-        setStatusMessage(`Synced ${result.syncedCount} delivery event(s) cleanly.`);
-      }
-    } finally {
-      setSyncing(false);
-    }
-  }, [effectiveOnline, matchId, outbox]);
+    },
+    [effectiveOnline, matchId, outbox],
+  );
 
   useEffect(() => {
     if ("serviceWorker" in navigator) {
@@ -256,14 +289,14 @@ export function ScorerDeskClient({
   }, [initialSnapshot, matchId, outbox]);
 
   useEffect(() => {
-    if (!effectiveOnline || pendingQueue.length === 0 || conflict || syncing) {
+    if (!effectiveOnline || pendingQueue.length === 0 || conflict || syncing || syncPaused) {
       return;
     }
     const timer = window.setTimeout(() => {
       void syncQueueNow();
     }, 50);
     return () => window.clearTimeout(timer);
-  }, [effectiveOnline, pendingQueue.length, conflict, syncing, syncQueueNow]);
+  }, [effectiveOnline, pendingQueue.length, conflict, syncing, syncPaused, syncQueueNow]);
 
   useEffect(() => {
     const serverActive =
@@ -504,6 +537,13 @@ export function ScorerDeskClient({
         ? 0
         : runsBatter;
 
+    const effectiveWicketType =
+      showWicketDrawer &&
+      activeInnings.isFreeHitNext &&
+      !FREE_HIT_LEGAL_WICKETS.has(wicketType)
+        ? "run_out"
+        : wicketType;
+
     const item: QueuedDeliveryItem = {
       idempotencyKey: crypto.randomUUID(),
       matchId,
@@ -516,7 +556,7 @@ export function ScorerDeskClient({
       extraType,
       runsExtras: computedExtras,
       isWicket: showWicketDrawer,
-      wicketType: showWicketDrawer ? wicketType : "none",
+      wicketType: showWicketDrawer ? effectiveWicketType : "none",
       dismissedPlayerId: showWicketDrawer ? activeInnings.strikerId : null,
       fielderId: null,
       nextBatterId: showWicketDrawer && nextBatterId ? nextBatterId : null,
@@ -534,7 +574,7 @@ export function ScorerDeskClient({
     setNextBowlerId("");
 
     if (effectiveOnline && !conflict) {
-      await syncQueueNow();
+      await syncQueueNow(true);
     } else {
       setStatusMessage(
         `Queued ball #${item.expectedSequenceNumber} offline (${nextPending.length} pending sync).`,
@@ -583,6 +623,8 @@ export function ScorerDeskClient({
       const last = pendingQueue[pendingQueue.length - 1]!;
       await outbox.removeDelivery(last.idempotencyKey);
       setPendingQueue(await outbox.listPendingDeliveries(matchId));
+      setSyncPaused(false);
+      setErrorMessage(null);
       setStatusMessage("Removed unsynced offline ball from local queue.");
       return;
     }
@@ -749,7 +791,10 @@ export function ScorerDeskClient({
 
           <button
             type="button"
-            onClick={() => setSimulateOffline((v) => !v)}
+            onClick={() => {
+              setSyncPaused(false);
+              setSimulateOffline((v) => !v);
+            }}
             className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0F172A] hover:bg-slate-50"
           >
             {simulateOffline ? "Resume Network" : "Simulate Offline"}
@@ -759,7 +804,7 @@ export function ScorerDeskClient({
             <button
               type="button"
               disabled={!effectiveOnline || syncing}
-              onClick={syncQueueNow}
+              onClick={() => void syncQueueNow(true)}
               className="inline-flex items-center gap-1 rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
@@ -1087,32 +1132,53 @@ export function ScorerDeskClient({
 
               {/* Wicket Details Drawer */}
               {showWicketDrawer ? (
-                <div className="grid gap-3 rounded-xl border border-red-200 bg-[#FEF2F2] p-3.5 sm:grid-cols-2">
-                  <select
-                    value={wicketType}
-                    onChange={(e) => setWicketType(e.target.value as WicketType)}
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
-                  >
-                    <option value="bowled">Bowled</option>
-                    <option value="caught">Caught</option>
-                    <option value="lbw">LBW</option>
-                    <option value="run_out">Run Out</option>
-                    <option value="stumped">Stumped</option>
-                    <option value="hit_wicket">Hit Wicket</option>
-                    <option value="retired_hurt">Retired Hurt</option>
-                  </select>
-                  <select
-                    value={nextBatterId}
-                    onChange={(e) => setNextBatterId(e.target.value)}
-                    className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
-                  >
-                    <option value="">Select incoming batter...</option>
-                    {battingRoster.map((p) => (
-                      <option key={p.playerId} value={p.playerId}>
-                        Next: {p.displayName}
+                <div className="space-y-2 rounded-xl border border-red-200 bg-[#FEF2F2] p-3.5">
+                  {activeInnings.isFreeHitNext ? (
+                    <div className="text-[11px] font-semibold text-[#D97706]">
+                      Free Hit active: only Run Out, Obstructing Field, or Retired dismissals are legal.
+                    </div>
+                  ) : null}
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <select
+                      value={
+                        activeInnings.isFreeHitNext && !FREE_HIT_LEGAL_WICKETS.has(wicketType)
+                          ? "run_out"
+                          : wicketType
+                      }
+                      onChange={(e) => setWicketType(e.target.value as WicketType)}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
+                    >
+                      <option value="bowled" disabled={activeInnings.isFreeHitNext}>
+                        Bowled
                       </option>
-                    ))}
-                  </select>
+                      <option value="caught" disabled={activeInnings.isFreeHitNext}>
+                        Caught
+                      </option>
+                      <option value="lbw" disabled={activeInnings.isFreeHitNext}>
+                        LBW
+                      </option>
+                      <option value="run_out">Run Out</option>
+                      <option value="stumped" disabled={activeInnings.isFreeHitNext}>
+                        Stumped
+                      </option>
+                      <option value="hit_wicket" disabled={activeInnings.isFreeHitNext}>
+                        Hit Wicket
+                      </option>
+                      <option value="retired_hurt">Retired Hurt</option>
+                    </select>
+                    <select
+                      value={nextBatterId}
+                      onChange={(e) => setNextBatterId(e.target.value)}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
+                    >
+                      <option value="">Select incoming batter...</option>
+                      {battingRoster.map((p) => (
+                        <option key={p.playerId} value={p.playerId}>
+                          Next: {p.displayName}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
               ) : null}
 
