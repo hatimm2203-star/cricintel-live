@@ -191,6 +191,10 @@ describe("Phase 3 Scoped RBAC & Proxy Guard", () => {
       "http://localhost:3000/login?next=%2Fdashboard%3Ftab%3Droles",
     );
 
+    const aiRedirect = proxy(new NextRequest("http://localhost:3000/ai"));
+    expect(aiRedirect.status).toBe(307);
+    expect(aiRedirect.headers.get("location")).toBe("http://localhost:3000/login?next=%2Fai");
+
     const withCookieReq = new NextRequest("http://localhost:3000/dashboard", {
       headers: { cookie: "better-auth.session_token=dummy-token" },
     });

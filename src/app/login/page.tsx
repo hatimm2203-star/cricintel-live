@@ -19,14 +19,14 @@ export default async function LoginPage({
   const nextPath = params.next ?? "/dashboard";
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-12">
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-8 shadow-xl">
-        <Link href="/" className="text-xs font-medium text-emerald-400 hover:text-emerald-300">
-          ← CricIntel Live
+    <main className="flex min-h-screen items-center justify-center bg-[#F8FAFC] px-6 py-12">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+        <Link href="/" className="text-xs font-semibold text-[#2563EB] hover:underline">
+          ← CricIntel Admin
         </Link>
-        <h1 className="mt-3 text-2xl font-bold text-white">Sign in</h1>
-        <p className="mt-1 text-xs text-slate-400">
-          Access your tournament desk, scorer console, or team dashboard.
+        <h1 className="mt-3 text-2xl font-bold text-[#0F172A]">Operator Sign In</h1>
+        <p className="mt-1 text-xs text-slate-600">
+          Access the tournament admin console, live match control, or AI assistant.
         </p>
         <div className="mt-6">
           <LoginForm nextPath={nextPath} />

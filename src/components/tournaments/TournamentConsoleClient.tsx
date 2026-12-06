@@ -266,36 +266,36 @@ export function TournamentConsoleClient({
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {error ? (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-xs text-rose-200">
+        <div className="rounded-xl border border-red-200 bg-[#FEE2E2] p-4 text-xs font-medium text-[#DC2626]">
           {error}
         </div>
       ) : null}
       {notice ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs text-emerald-200">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-green-200 bg-[#DCFCE7] p-4 text-xs font-medium text-[#16A34A]">
           <span>{notice}</span>
           {lastMatchId ? (
             <a
               href={`/scorer/${lastMatchId}`}
-              className="rounded-lg bg-emerald-500 px-3 py-1.5 font-semibold text-slate-950 hover:bg-emerald-400"
+              className="rounded-lg bg-[#2563EB] px-3 py-1.5 font-semibold text-white hover:bg-blue-700"
             >
-              Open Scorer Desk →
+              Open Live Control →
             </a>
           ) : null}
         </div>
       ) : null}
 
-      <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4">
+      <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-60 flex-1">
-            <label className="block text-xs font-medium text-slate-400">
+            <label className="block text-xs font-semibold text-[#0F172A]">
               Active Tournament Context
             </label>
             <select
               value={selectedTid}
               onChange={(e) => setSelectedTid(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-[#0F172A]"
             >
               {tournaments.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -311,26 +311,26 @@ export function TournamentConsoleClient({
                 aria-label="Tournament Status"
                 value={tournaments.find((t) => t.id === selectedTid)?.status ?? "active"}
                 onChange={(e) => handleStatusChange(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-[#0F172A]"
               >
-                <option value="draft">Draft</option>
-                <option value="registration">Registration</option>
-                <option value="active">Active</option>
-                <option value="completed">Completed</option>
-                <option value="archived">Archived</option>
+                <option value="draft">Status: Draft</option>
+                <option value="registration">Status: Registration</option>
+                <option value="active">Status: Active</option>
+                <option value="completed">Status: Completed</option>
+                <option value="archived">Status: Archived</option>
               </select>
               <button
                 type="button"
                 onClick={handleRecomputeStandings}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-medium text-emerald-300 hover:bg-slate-800"
+                className="rounded-lg border border-green-300 bg-[#DCFCE7] px-3 py-2 text-xs font-semibold text-[#16A34A] hover:bg-green-200"
               >
-                Recompute NRR Table
+                ↻ Recompute NRR
               </button>
               <a
                 href={`/tournaments/${selectedTid}`}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-[#0F172A] hover:bg-slate-50"
               >
-                View Tournament →
+                View Overview →
               </a>
             </div>
           ) : null}
@@ -341,10 +341,10 @@ export function TournamentConsoleClient({
         {canCreateTournament ? (
           <form
             onSubmit={handleCreateTournament}
-            className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/70 p-5"
+            className="space-y-3 rounded-xl border border-slate-200 bg-white p-5"
           >
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
-              <PlusCircle className="h-4 w-4 text-emerald-400" />
+            <h2 className="flex items-center gap-2 text-sm font-bold text-[#0F172A]">
+              <PlusCircle className="h-4 w-4 text-[#2563EB]" />
               Create Tournament
             </h2>
             <input
@@ -352,7 +352,7 @@ export function TournamentConsoleClient({
               placeholder="Tournament name (e.g. Weekend Champions T20)"
               value={tName}
               onChange={(e) => setTName(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
             />
             <div className="grid grid-cols-3 gap-3">
               <input
@@ -360,12 +360,12 @@ export function TournamentConsoleClient({
                 placeholder="Season"
                 value={tSeason}
                 onChange={(e) => setTSeason(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
               />
               <select
                 value={tFormat}
                 onChange={(e) => setTFormat(e.target.value as "T20" | "ODI" | "T10" | "Custom")}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
               >
                 <option value="T20">T20</option>
                 <option value="ODI">ODI</option>
@@ -378,12 +378,12 @@ export function TournamentConsoleClient({
                 max={50}
                 value={tOvers}
                 onChange={(e) => setTOvers(Number(e.target.value))}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
               />
             </div>
             <button
               type="submit"
-              className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+              className="rounded-lg bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
             >
               Create Tournament
             </button>
@@ -392,30 +392,30 @@ export function TournamentConsoleClient({
 
         <form
           onSubmit={handleCreateTeam}
-          className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/70 p-5"
+          className="space-y-3 rounded-xl border border-slate-200 bg-white p-5"
         >
-          <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
-            <Users className="h-4 w-4 text-emerald-400" />
-            Create & Enroll Team
+          <h2 className="flex items-center gap-2 text-sm font-bold text-[#0F172A]">
+            <Users className="h-4 w-4 text-[#16A34A]" />
+            Create &amp; Enroll Team
           </h2>
           <input
             required
             placeholder="Team name"
             value={teamName}
             onChange={(e) => setTeamName(e.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
           />
           <input
             required
             maxLength={5}
-            placeholder="Short code (e.g. TITANS)"
+            placeholder="Short code (e.g. STR)"
             value={teamCode}
             onChange={(e) => setTeamCode(e.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
           />
           <button
             type="submit"
-            className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+            className="rounded-lg bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
           >
             Create Team
           </button>
@@ -423,15 +423,15 @@ export function TournamentConsoleClient({
 
         <form
           onSubmit={handleCreatePlayer}
-          className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/70 p-5"
+          className="space-y-3 rounded-xl border border-slate-200 bg-white p-5"
         >
-          <h2 className="text-sm font-semibold text-white">
+          <h2 className="text-sm font-bold text-[#0F172A]">
             Add Players to Squad (1 or Comma-Separated)
           </h2>
           <select
             value={selectedTeamId}
             onChange={(e) => setSelectedTeamId(e.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
           >
             {teams.map((t) => (
               <option key={t.id} value={t.id}>
@@ -445,7 +445,7 @@ export function TournamentConsoleClient({
             placeholder="e.g. Aarav Sharma, Rohan Verma, Kabir Khan"
             value={playerNamesBulk}
             onChange={(e) => setPlayerNamesBulk(e.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
           />
           <select
             value={playerRole}
@@ -454,7 +454,7 @@ export function TournamentConsoleClient({
                 e.target.value as "batter" | "bowler" | "all_rounder" | "wicketkeeper_batter",
               )
             }
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
           >
             <option value="all_rounder">All-Rounder (Default)</option>
             <option value="batter">Batter</option>
@@ -463,7 +463,7 @@ export function TournamentConsoleClient({
           </select>
           <button
             type="submit"
-            className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+            className="rounded-lg bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
           >
             Add Player(s) to Squad
           </button>
@@ -471,17 +471,17 @@ export function TournamentConsoleClient({
 
         <form
           onSubmit={handleCreateMatch}
-          className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/70 p-5"
+          className="space-y-3 rounded-xl border border-slate-200 bg-white p-5"
         >
-          <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
-            <CalendarPlus className="h-4 w-4 text-emerald-400" />
+          <h2 className="flex items-center gap-2 text-sm font-bold text-[#0F172A]">
+            <CalendarPlus className="h-4 w-4 text-[#2563EB]" />
             Schedule Fixture
           </h2>
           <div className="grid grid-cols-2 gap-3">
             <select
               value={homeTeamId}
               onChange={(e) => setHomeTeamId(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
             >
               {teams.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -492,7 +492,7 @@ export function TournamentConsoleClient({
             <select
               value={awayTeamId}
               onChange={(e) => setAwayTeamId(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
             >
               {teams.map((t) => (
                 <option key={t.id} value={t.id}>
@@ -507,19 +507,19 @@ export function TournamentConsoleClient({
               placeholder="Venue"
               value={venue}
               onChange={(e) => setVenue(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
             />
             <input
               type="number"
               min={1}
               value={matchNumber}
               onChange={(e) => setMatchNumber(Number(e.target.value))}
-              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
             />
           </div>
           <button
             type="submit"
-            className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+            className="rounded-lg bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
           >
             Schedule Match
           </button>
@@ -528,10 +528,10 @@ export function TournamentConsoleClient({
 
       <form
         onSubmit={handleBlobUpload}
-        className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/70 p-5"
+        className="space-y-4 rounded-xl border border-slate-200 bg-[#F8FAFC] p-5"
       >
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
-          <Upload className="h-4 w-4 text-emerald-400" />
+        <h2 className="flex items-center gap-2 text-sm font-bold text-[#0F172A]">
+          <Upload className="h-4 w-4 text-[#D97706]" />
           Upload Team Crest or Player Photo (Vercel Blob, max 2 MB)
         </h2>
         <div className="grid gap-3 sm:grid-cols-3">
@@ -544,7 +544,7 @@ export function TournamentConsoleClient({
                 next === "team_logo" ? (teams[0]?.id ?? "") : (players[0]?.id ?? ""),
               );
             }}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
           >
             <option value="team_logo">Team Logo</option>
             <option value="player_photo">Player Photo</option>
@@ -553,7 +553,7 @@ export function TournamentConsoleClient({
           <select
             value={uploadEntityId}
             onChange={(e) => setUploadEntityId(e.target.value)}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
           >
             {(uploadEntityType === "team_logo" ? teams : players).map((item) => (
               <option key={item.id} value={item.id}>
@@ -566,13 +566,13 @@ export function TournamentConsoleClient({
             type="file"
             accept="image/webp,image/png,image/jpeg,image/avif"
             onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-300"
+            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-[#0F172A]"
           />
         </div>
         <button
           type="submit"
           disabled={!uploadFile || !uploadEntityId}
-          className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+          className="rounded-lg bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
         >
           Upload to Vercel Blob
         </button>

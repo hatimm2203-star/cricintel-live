@@ -35,13 +35,13 @@ export function ForgotPasswordForm() {
   if (submitted) {
     return (
       <div className="space-y-4">
-        <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs text-emerald-200">
+        <div className="rounded-lg border border-green-200 bg-[#DCFCE7] p-4 text-xs font-medium text-[#16A34A]">
           If an account exists for that email address, a password recovery link has been issued
           and logged in the security audit trail.
         </div>
         <Link
           href="/login"
-          className="block text-center text-xs font-medium text-emerald-400 hover:text-emerald-300"
+          className="block text-center text-xs font-semibold text-[#2563EB] hover:underline"
         >
           Back to sign in
         </Link>
@@ -52,13 +52,13 @@ export function ForgotPasswordForm() {
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       {error ? (
-        <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-200">
+        <div className="rounded-lg border border-red-200 bg-[#FEE2E2] px-3.5 py-2.5 text-xs font-medium text-[#DC2626]">
           {error}
         </div>
       ) : null}
 
       <div>
-        <label htmlFor="email" className="block text-xs font-medium text-slate-300">
+        <label htmlFor="email" className="block text-xs font-semibold text-[#0F172A]">
           Registered email
         </label>
         <input
@@ -67,7 +67,7 @@ export function ForgotPasswordForm() {
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+          className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-[#0F172A] outline-none focus:border-[#2563EB]"
           placeholder="you@example.com"
         />
       </div>
@@ -75,15 +75,15 @@ export function ForgotPasswordForm() {
       <button
         type="submit"
         disabled={pending}
-        className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
+        className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#2563EB] px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
       >
         <Mail className="h-4 w-4" />
         {pending ? "Sending..." : "Send reset instructions"}
       </button>
 
-      <p className="text-center text-xs text-slate-400">
+      <p className="text-center text-xs text-slate-600">
         Remembered it?{" "}
-        <Link href="/login" className="font-medium text-emerald-400 hover:text-emerald-300">
+        <Link href="/login" className="font-semibold text-[#2563EB] hover:underline">
           Sign in
         </Link>
       </p>

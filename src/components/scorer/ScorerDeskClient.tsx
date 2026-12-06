@@ -2,18 +2,24 @@
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import {
-  Wifi,
-  WifiOff,
-  RefreshCw,
-  Undo2,
-  Download,
   AlertTriangle,
   ArrowLeftRight,
-  Play,
-  History,
+  Download,
   ExternalLink,
+  History,
+  Play,
+  RefreshCw,
+  Save,
+  Undo2,
+  Wifi,
+  WifiOff,
 } from "lucide-react";
-import type { ExtraType, WicketType } from "@/lib/scoring/engine";
+import {
+  NO_BALL_REASONS,
+  SHOT_ZONES,
+  type ExtraType,
+  type WicketType,
+} from "@/lib/scoring/engine";
 import type { MatchScorecardSnapshot } from "@/lib/scoring/service";
 import {
   createIndexedDbOutbox,
@@ -83,7 +89,7 @@ export function ScorerDeskClient({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // Toss & Start Innings form state
+  // Toss & Start Innings state
   const [tossWinner, setTossWinner] = useState(initialSnapshot.match.homeTeamId);
   const [tossDecision, setTossDecision] = useState<"bat" | "bowl">("bat");
   const [openStriker, setOpenStriker] = useState(homePlayers[0]?.playerId ?? "");
@@ -92,14 +98,24 @@ export function ScorerDeskClient({
   );
   const [openBowler, setOpenBowler] = useState(awayPlayers[0]?.playerId ?? "");
 
-  // Ball input state
+  // Ball input state + Shot Zone + No-Ball Basis
   const [extraType, setExtraType] = useState<ExtraType>("none");
   const [extraRuns, setExtraRuns] = useState(1);
+  const [noBallReason, setNoBallReason] = useState<string>(NO_BALL_REASONS[0]);
+  const [shotZone, setShotZone] = useState<string>("");
   const [showWicketDrawer, setShowWicketDrawer] = useState(false);
   const [wicketType, setWicketType] = useState<WicketType>("bowled");
   const [nextBatterId, setNextBatterId] = useState("");
   const [nextBowlerId, setNextBowlerId] = useState("");
   const [corrections, setCorrections] = useState<CorrectionRecord[]>([]);
+
+  // YouTube Broadcast Control state
+  const [ytUrl, setYtUrl] = useState(initialSnapshot.match.youtubeLiveUrl ?? "");
+  const [ytStatus, setYtStatus] = useState<"scheduled" | "live" | "ended">(
+    (initialSnapshot.match.youtubeBroadcastStatus as "scheduled" | "live" | "ended") ||
+      "scheduled",
+  );
+  const [savingBroadcast, setSavingBroadcast] = useState(false);
 
   const effectiveOnline = isOnline && !simulateOffline;
 
@@ -158,14 +174,13 @@ export function ScorerDeskClient({
       } else if (result.networkError) {
         setErrorMessage(`Sync paused: ${result.networkError}`);
       } else if (result.syncedCount > 0) {
-        setStatusMessage(`Synced ${result.syncedCount} offline ball(s) to Neon.`);
+        setStatusMessage(`Synced ${result.syncedCount} delivery event(s) cleanly.`);
       }
     } finally {
       setSyncing(false);
     }
   }, [effectiveOnline, matchId, outbox]);
 
-  // Register Service Worker + hydrate IndexedDB cached snapshot & pending outbox on boot
   useEffect(() => {
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js").catch(() => undefined);
@@ -186,7 +201,6 @@ export function ScorerDeskClient({
     };
   }, [initialSnapshot, matchId, outbox]);
 
-  // Auto-drain outbox asynchronously whenever network connectivity returns
   useEffect(() => {
     if (!effectiveOnline || pendingQueue.length === 0 || conflict || syncing) {
       return;
@@ -267,6 +281,56 @@ export function ScorerDeskClient({
     setStatusMessage(`Innings ${inningsNumber} is live.`);
   }
 
+  async function handleMatchStatusUpdate(
+    nextStatus: "innings_break" | "rain_delay" | "live" | "abandoned" | "completed",
+  ) {
+    setErrorMessage(null);
+    const res = await fetch(`/api/matches/${matchId}/state`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "set_status",
+        status: nextStatus,
+      }),
+    });
+    const data = (await res.json()) as { snapshot?: MatchScorecardSnapshot; error?: string };
+    if (!res.ok || !data.snapshot) {
+      setErrorMessage(data.error ?? "Failed updating match status");
+      return;
+    }
+    setServerSnapshot(data.snapshot);
+    await outbox.saveSnapshot(matchId, data.snapshot);
+    setStatusMessage(`Match status set to ${nextStatus.replace(/_/g, " ")}.`);
+  }
+
+  async function handleSaveBroadcast() {
+    setSavingBroadcast(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const res = await fetch(`/api/matches/${matchId}/broadcast`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          youtubeLiveUrl: ytUrl.trim() || null,
+          youtubeBroadcastStatus: ytStatus,
+        }),
+      });
+      const data = (await res.json()) as {
+        snapshot?: MatchScorecardSnapshot;
+        error?: string;
+      };
+      if (!res.ok || !data.snapshot) {
+        setErrorMessage(data.error ?? "Unable to save YouTube broadcast");
+        return;
+      }
+      setServerSnapshot(data.snapshot);
+      setStatusMessage("Saved YouTube broadcast URL & status.");
+    } finally {
+      setSavingBroadcast(false);
+    }
+  }
+
   async function handleRecordBall(runsBatter: number) {
     if (!activeInnings) return;
     if (!activeInnings.strikerId || !activeInnings.nonStrikerId) {
@@ -275,17 +339,19 @@ export function ScorerDeskClient({
     }
     const bowlerToUse = activeInnings.currentBowlerId || nextBowlerId;
     if (!bowlerToUse) {
-      setErrorMessage("Select current bowler to start the over.");
+      setErrorMessage("Select active bowler to start the over.");
       return;
     }
 
     setErrorMessage(null);
     setStatusMessage(null);
 
-    const computedExtras =
-      extraType === "none" ? 0 : Math.max(1, extraRuns);
+    const computedExtras = extraType === "none" ? 0 : Math.max(1, extraRuns);
     const computedBatRuns =
-      extraType === "wide" || extraType === "bye" || extraType === "legbye" || extraType === "penalty"
+      extraType === "wide" ||
+      extraType === "bye" ||
+      extraType === "legbye" ||
+      extraType === "penalty"
         ? 0
         : runsBatter;
 
@@ -305,10 +371,11 @@ export function ScorerDeskClient({
       dismissedPlayerId: showWicketDrawer ? activeInnings.strikerId : null,
       fielderId: null,
       nextBatterId: showWicketDrawer && nextBatterId ? nextBatterId : null,
+      shotZone: shotZone || null,
+      noBallReason: extraType === "noball" ? (noBallReason.trim() || NO_BALL_REASONS[0]) : null,
       clientRecordedAt: new Date().toISOString(),
     };
 
-    // Always append to IndexedDB outbox BEFORE network call so crash/drop loses zero balls
     await outbox.enqueueDelivery(item);
     const nextPending = await outbox.listPendingDeliveries(matchId);
     setPendingQueue(nextPending);
@@ -425,181 +492,160 @@ export function ScorerDeskClient({
 
   const homeTeam = displaySnapshot.teams[displaySnapshot.match.homeTeamId];
   const awayTeam = displaySnapshot.teams[displaySnapshot.match.awayTeamId];
+  const latestComment = displaySnapshot.commentary[0] ?? null;
 
   return (
-    <div className="space-y-6">
-      {/* Top Connectivity & Sync Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/80 p-4">
-        <div className="flex flex-wrap items-center gap-3">
+    <div className="space-y-5">
+      {/* Sticky Live Score & Sync Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-bold uppercase ${
+                displaySnapshot.match.status === "live"
+                  ? "bg-[#FEE2E2] text-[#DC2626]"
+                  : "bg-slate-200 text-slate-700"
+              }`}
+            >
+              {displaySnapshot.match.status === "live" ? "● LIVE" : displaySnapshot.match.status}
+            </span>
+            <span className="text-xs font-semibold text-slate-600">
+              Match #{displaySnapshot.match.matchNumber} • {homeTeam?.shortCode ?? "HOME"} vs{" "}
+              {awayTeam?.shortCode ?? "AWAY"}
+            </span>
+          </div>
+
+          {activeInnings ? (
+            <div className="mt-1 flex flex-wrap items-baseline gap-3">
+              <span className="text-3xl font-extrabold tracking-tight text-[#0F172A]">
+                {activeInnings.totalRuns} / {activeInnings.totalWickets}
+              </span>
+              <span className="text-sm font-semibold text-slate-600">
+                {activeInnings.oversDisplay} / {activeInnings.maxOvers}.0 ov
+              </span>
+              {activeInnings.targetRuns ? (
+                <span className="rounded bg-[#DCFCE7] px-2 py-0.5 text-xs font-semibold text-[#16A34A]">
+                  Target {activeInnings.targetRuns}
+                </span>
+              ) : null}
+              {activeInnings.isFreeHitNext ? (
+                <span className="rounded bg-[#FEE2E2] px-2 py-0.5 text-xs font-bold text-[#DC2626]">
+                  FREE HIT NEXT
+                </span>
+              ) : null}
+            </div>
+          ) : (
+            <div className="mt-1 text-lg font-bold text-slate-600">Match Not Started</div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
           <span
             className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
               effectiveOnline
-                ? "bg-emerald-500/15 text-emerald-300"
-                : "bg-amber-500/15 text-amber-300"
+                ? "bg-[#DCFCE7] text-[#16A34A]"
+                : "bg-[#FEF3C7] text-[#D97706]"
             }`}
           >
-            {effectiveOnline ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}
-            {effectiveOnline ? "Online — Live Neon Sync" : "Offline — IndexedDB Outbox Active"}
-          </span>
-
-          <span className="rounded-lg bg-slate-800 px-2.5 py-1 text-xs text-slate-300">
-            Pending Sync: <strong>{pendingQueue.length}</strong>
+            {effectiveOnline ? (
+              <Wifi className="h-3.5 w-3.5" />
+            ) : (
+              <WifiOff className="h-3.5 w-3.5" />
+            )}
+            {effectiveOnline ? "Online Synced" : `Offline (${pendingQueue.length} queued)`}
           </span>
 
           <button
             type="button"
             onClick={() => setSimulateOffline((v) => !v)}
-            className="rounded-lg border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0F172A] hover:bg-slate-50"
           >
             {simulateOffline ? "Resume Network" : "Simulate Offline"}
           </button>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <a
-            href={`/matches/${matchId}`}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20"
-          >
-            <ExternalLink className="h-3.5 w-3.5" />
-            Watch Live Page
-          </a>
+          {pendingQueue.length > 0 ? (
+            <button
+              type="button"
+              disabled={!effectiveOnline || syncing}
+              onClick={syncQueueNow}
+              className="inline-flex items-center gap-1 rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
+              Sync ({pendingQueue.length})
+            </button>
+          ) : null}
+
           <button
             type="button"
-            disabled={!effectiveOnline || pendingQueue.length === 0 || syncing}
-            onClick={syncQueueNow}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-40"
+            onClick={handleUndoLastBall}
+            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-[#FEE2E2] px-3 py-1.5 text-xs font-semibold text-[#DC2626] hover:bg-red-100"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
-            Sync Queue
+            <Undo2 className="h-3.5 w-3.5" />
+            Undo Last Ball
           </button>
+
           <button
             type="button"
             onClick={handleDownloadBackup}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0F172A] hover:bg-slate-50"
           >
             <Download className="h-3.5 w-3.5" />
-            Backup JSON
+            Backup
           </button>
         </div>
       </div>
 
       {errorMessage ? (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-200">
+        <div className="rounded-xl border border-red-200 bg-[#FEE2E2] p-3 text-xs font-medium text-[#DC2626]">
           {errorMessage}
         </div>
       ) : null}
       {statusMessage ? (
-        <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-200">
+        <div className="rounded-xl border border-green-200 bg-[#DCFCE7] p-3 text-xs font-medium text-[#16A34A]">
           {statusMessage}
         </div>
       ) : null}
 
-      {/* 409 Sequence Conflict Reconciliation Modal */}
+      {/* 409 Sequence Conflict Modal */}
       {conflict ? (
-        <div className="rounded-xl border border-amber-500/50 bg-amber-500/10 p-5">
-          <div className="flex items-center gap-2 text-sm font-bold text-amber-200">
+        <div className="rounded-xl border border-amber-300 bg-[#FEF3C7] p-5">
+          <div className="flex items-center gap-2 text-sm font-bold text-[#D97706]">
             <AlertTriangle className="h-4 w-4" />
-            Sequence Conflict Detected (Server Seq #{conflict.authoritativeSequenceNumber})
+            Sequence Conflict (Server Seq #{conflict.authoritativeSequenceNumber})
           </div>
-          <p className="mt-2 text-xs text-amber-100/90">
-            Another scorer device recorded ball #{conflict.authoritativeSequenceNumber} while
-            you were offline ({conflict.message}). Choose how to reconcile your{" "}
-            {pendingQueue.length} local queued ball(s):
+          <p className="mt-1 text-xs text-[#0F172A]">
+            Another device recorded ball #{conflict.authoritativeSequenceNumber} while offline (
+            {conflict.message}). Choose how to reconcile {pendingQueue.length} local ball(s):
           </p>
-          <div className="mt-4 flex flex-wrap gap-3">
+          <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => handleRebaseConflict(false)}
-              className="rounded-lg bg-amber-400 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-300"
+              className="rounded-lg bg-[#2563EB] px-3.5 py-2 text-xs font-semibold text-white"
             >
-              Rebase Local Queue onto Seq #{conflict.authoritativeSequenceNumber + 1}
+              Rebase Queue onto Seq #{conflict.authoritativeSequenceNumber + 1}
             </button>
             <button
               type="button"
               onClick={() => handleRebaseConflict(true)}
-              className="rounded-lg border border-rose-400/50 px-3.5 py-2 text-xs font-medium text-rose-200 hover:bg-rose-500/20"
+              className="rounded-lg bg-[#DC2626] px-3.5 py-2 text-xs font-semibold text-white"
             >
-              Discard Stale Head Ball & Rebase Rest
+              Discard Stale Head Ball &amp; Rebase
             </button>
           </div>
         </div>
       ) : null}
 
-      {/* Live Score Banner */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900 p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="text-xs uppercase tracking-wider text-slate-400">
-              {homeTeam?.shortCode ?? "HOME"} vs {awayTeam?.shortCode ?? "AWAY"} •{" "}
-              {displaySnapshot.match.status}
-            </div>
-            {activeInnings ? (
-              <div className="mt-2 flex items-baseline gap-3">
-                <span className="text-4xl font-extrabold text-white">
-                  {activeInnings.totalRuns}/{activeInnings.totalWickets}
-                </span>
-                <span className="text-lg font-medium text-emerald-400">
-                  ({activeInnings.oversDisplay} ov)
-                </span>
-                {activeInnings.targetRuns ? (
-                  <span className="text-xs text-amber-300">
-                    Target {activeInnings.targetRuns}
-                  </span>
-                ) : null}
-                {activeInnings.isFreeHitNext ? (
-                  <span className="rounded bg-rose-500/20 px-2 py-0.5 text-xs font-bold text-rose-300">
-                    FREE HIT
-                  </span>
-                ) : null}
-              </div>
-            ) : (
-              <div className="mt-2 text-xl font-bold text-slate-300">Match Not Started</div>
-            )}
-          </div>
-
-          {activeInnings ? (
-            <div className="space-y-1 text-right text-xs text-slate-300">
-              <div>
-                Striker:{" "}
-                <strong className="text-white">
-                  {activeInnings.strikerId
-                    ? allPlayersMap.get(activeInnings.strikerId) ?? "Batter"
-                    : "Select batter"}
-                </strong>
-              </div>
-              <div>
-                Non-Striker:{" "}
-                <strong className="text-slate-200">
-                  {activeInnings.nonStrikerId
-                    ? allPlayersMap.get(activeInnings.nonStrikerId) ?? "Batter"
-                    : "Select batter"}
-                </strong>
-              </div>
-              <div>
-                Bowler:{" "}
-                <strong className="text-emerald-300">
-                  {activeInnings.currentBowlerId
-                    ? allPlayersMap.get(activeInnings.currentBowlerId) ?? "Bowler"
-                    : "Select next bowler"}
-                </strong>
-              </div>
-            </div>
-          ) : null}
-        </div>
-      </div>
-
-      {/* Pre-Match Toss & Innings Launch Controls */}
+      {/* Pre-Match Toss & Start Innings */}
       {!activeInnings || activeInnings.status === "completed" ? (
-        <div className="grid gap-6 md:grid-cols-2">
-          <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-            <h2 className="text-sm font-semibold text-white">1. Toss Decision</h2>
+        <div className="grid gap-5 md:grid-cols-2">
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-5">
+            <h2 className="text-sm font-bold text-[#0F172A]">1. Record Toss Decision</h2>
             <div className="grid grid-cols-2 gap-3">
               <select
                 value={tossWinner}
                 onChange={(e) => setTossWinner(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
               >
                 <option value={displaySnapshot.match.homeTeamId}>
                   {homeTeam?.name ?? "Home"}
@@ -611,7 +657,7 @@ export function ScorerDeskClient({
               <select
                 value={tossDecision}
                 onChange={(e) => setTossDecision(e.target.value as "bat" | "bowl")}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
               >
                 <option value="bat">Elected to Bat</option>
                 <option value="bowl">Elected to Bowl</option>
@@ -620,22 +666,22 @@ export function ScorerDeskClient({
             <button
               type="button"
               onClick={handleToss}
-              className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-medium text-white hover:bg-slate-700"
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-[#0F172A] hover:bg-slate-50"
             >
               Save Toss
             </button>
           </div>
 
-          <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
-              <Play className="h-4 w-4 text-emerald-400" />
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-5">
+            <h2 className="flex items-center gap-2 text-sm font-bold text-[#0F172A]">
+              <Play className="h-4 w-4 text-[#16A34A]" />
               2. Start Innings {displaySnapshot.innings.length + 1}
             </h2>
             <div className="grid grid-cols-3 gap-2">
               <select
                 value={openStriker}
                 onChange={(e) => setOpenStriker(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-2 text-xs text-white"
+                className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-[#0F172A]"
               >
                 {[...homePlayers, ...awayPlayers].map((p) => (
                   <option key={p.playerId} value={p.playerId}>
@@ -646,7 +692,7 @@ export function ScorerDeskClient({
               <select
                 value={openNonStriker}
                 onChange={(e) => setOpenNonStriker(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-2 text-xs text-white"
+                className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-[#0F172A]"
               >
                 {[...homePlayers, ...awayPlayers].map((p) => (
                   <option key={p.playerId} value={p.playerId}>
@@ -657,7 +703,7 @@ export function ScorerDeskClient({
               <select
                 value={openBowler}
                 onChange={(e) => setOpenBowler(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-2 text-xs text-white"
+                className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-[#0F172A]"
               >
                 {[...awayPlayers, ...homePlayers].map((p) => (
                   <option key={p.playerId} value={p.playerId}>
@@ -669,7 +715,7 @@ export function ScorerDeskClient({
             <button
               type="button"
               onClick={() => handleStartInnings(displaySnapshot.innings.length + 1)}
-              className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+              className="rounded-lg bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
             >
               Start Innings {displaySnapshot.innings.length + 1}
             </button>
@@ -677,157 +723,357 @@ export function ScorerDeskClient({
         </div>
       ) : null}
 
-      {/* Ball-by-Ball Scoring Pad */}
-      {activeInnings && activeInnings.status === "in_progress" ? (
-        <div className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900/70 p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={activeInnings.currentBowlerId ?? nextBowlerId}
-                onChange={(e) => handleAssignBowler(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-white"
-              >
-                <option value="">Select active bowler...</option>
-                {bowlingRoster.map((p) => (
-                  <option key={p.playerId} value={p.playerId}>
-                    Bowler: {p.displayName}
-                  </option>
-                ))}
-              </select>
-
-              <button
-                type="button"
-                onClick={handleSwapStrike}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
-              >
-                <ArrowLeftRight className="h-3.5 w-3.5" />
-                Swap Strike
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleUndoLastBall}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-200 hover:bg-rose-500/20"
-            >
-              <Undo2 className="h-3.5 w-3.5" />
-              Undo Last Ball
-            </button>
-          </div>
-
-          {/* Extras Selector */}
-          <div className="flex flex-wrap items-center gap-2">
-            {(["none", "wide", "noball", "bye", "legbye", "penalty"] as ExtraType[]).map(
-              (type) => (
-                <button
-                  key={type}
-                  type="button"
-                  onClick={() => setExtraType(type)}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-medium uppercase ${
-                    extraType === type
-                      ? "bg-amber-400 text-slate-950"
-                      : "border border-slate-700 bg-slate-950 text-slate-300"
-                  }`}
+      {/* Main 3-Col Layout: Scoring Pad + YouTube Broadcast */}
+      <div className="grid gap-5 lg:grid-cols-3">
+        <div className="space-y-4 lg:col-span-2">
+          {/* Crease Strip */}
+          {activeInnings ? (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="rounded-xl border-2 border-[#16A34A]/40 bg-[#F0FDF4] p-3">
+                <div className="text-[11px] font-bold uppercase text-[#16A34A]">Striker *</div>
+                <div className="mt-0.5 text-sm font-bold text-[#0F172A]">
+                  {activeInnings.strikerId
+                    ? allPlayersMap.get(activeInnings.strikerId) ?? "Batter"
+                    : "Select batter"}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3">
+                <div className="text-[11px] font-bold uppercase text-slate-500">Non-Striker</div>
+                <div className="mt-0.5 text-sm font-bold text-[#0F172A]">
+                  {activeInnings.nonStrikerId
+                    ? allPlayersMap.get(activeInnings.nonStrikerId) ?? "Batter"
+                    : "Select batter"}
+                </div>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3">
+                <div className="text-[11px] font-bold uppercase text-[#2563EB]">Active Bowler</div>
+                <select
+                  value={activeInnings.currentBowlerId ?? nextBowlerId}
+                  onChange={(e) => handleAssignBowler(e.target.value)}
+                  className="mt-1 w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-[#0F172A]"
                 >
-                  {type}
-                </button>
-              ),
-            )}
-            {extraType !== "none" ? (
-              <input
-                type="number"
-                min={1}
-                max={10}
-                value={extraRuns}
-                onChange={(e) => setExtraRuns(Number(e.target.value))}
-                className="w-20 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
-              />
-            ) : null}
-
-            <button
-              type="button"
-              onClick={() => setShowWicketDrawer((v) => !v)}
-              className={`ml-auto rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                showWicketDrawer
-                  ? "bg-rose-500 text-white"
-                  : "border border-rose-500/40 text-rose-300 hover:bg-rose-500/15"
-              }`}
-            >
-              {showWicketDrawer ? "Wicket Active" : "+ Wicket"}
-            </button>
-          </div>
-
-          {showWicketDrawer ? (
-            <div className="grid gap-3 rounded-xl border border-rose-500/30 bg-rose-500/5 p-4 sm:grid-cols-2">
-              <select
-                value={wicketType}
-                onChange={(e) => setWicketType(e.target.value as WicketType)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
-              >
-                <option value="bowled">Bowled</option>
-                <option value="caught">Caught</option>
-                <option value="lbw">LBW</option>
-                <option value="run_out">Run Out</option>
-                <option value="stumped">Stumped</option>
-                <option value="hit_wicket">Hit Wicket</option>
-                <option value="retired_hurt">Retired Hurt</option>
-              </select>
-
-              <select
-                value={nextBatterId}
-                onChange={(e) => setNextBatterId(e.target.value)}
-                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
-              >
-                <option value="">Select incoming batter...</option>
-                {battingRoster.map((p) => (
-                  <option key={p.playerId} value={p.playerId}>
-                    Next: {p.displayName}
-                  </option>
-                ))}
-              </select>
+                  <option value="">Select bowler...</option>
+                  {bowlingRoster.map((p) => (
+                    <option key={p.playerId} value={p.playerId}>
+                      {p.displayName}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           ) : null}
 
-          {/* Primary Scoring Keypad */}
-          <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
-            {[0, 1, 2, 3, 4, 6].map((runs) => (
-              <button
-                key={runs}
-                type="button"
-                onClick={() => handleRecordBall(runs)}
-                className={`rounded-xl py-4 text-lg font-extrabold transition ${
-                  runs === 4 || runs === 6
-                    ? "bg-emerald-500 text-slate-950 hover:bg-emerald-400"
-                    : "border border-slate-700 bg-slate-950 text-white hover:border-emerald-500/60 hover:bg-slate-800"
+          {/* One-Tap Scoring Pad + Shot Zones + No-Ball Basis */}
+          {activeInnings && activeInnings.status === "in_progress" ? (
+            <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-[#0F172A]">One-Tap Scoring Pad</h2>
+                <button
+                  type="button"
+                  onClick={handleSwapStrike}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-[#F8FAFC] px-2.5 py-1 text-xs font-semibold text-[#0F172A] hover:bg-slate-100"
+                >
+                  <ArrowLeftRight className="h-3.5 w-3.5" />
+                  Swap Strike
+                </button>
+              </div>
+
+              {/* Run Buttons */}
+              <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-6">
+                {[0, 1, 2, 3, 4, 6].map((runs) => (
+                  <button
+                    key={runs}
+                    type="button"
+                    onClick={() => handleRecordBall(runs)}
+                    className={`rounded-xl border py-3.5 text-lg font-extrabold transition ${
+                      runs === 4
+                        ? "border-green-300 bg-[#DCFCE7] text-[#16A34A] hover:bg-green-200"
+                        : runs === 6
+                          ? "border-amber-300 bg-[#FEF3C7] text-[#D97706] hover:bg-amber-200"
+                          : "border-slate-200 bg-[#F8FAFC] text-[#0F172A] hover:border-[#2563EB] hover:bg-[#EFF6FF]"
+                    }`}
+                  >
+                    {runs === 0 ? "0" : `${runs}`}
+                  </button>
+                ))}
+              </div>
+
+              {/* Extras + Wicket Row */}
+              <div className="flex flex-wrap items-center gap-2">
+                {(["none", "wide", "noball", "bye", "legbye", "penalty"] as ExtraType[]).map(
+                  (type) => (
+                    <button
+                      key={type}
+                      type="button"
+                      onClick={() => setExtraType(type)}
+                      className={`rounded-lg px-3 py-2 text-xs font-bold uppercase ${
+                        extraType === type
+                          ? type === "noball"
+                            ? "border-2 border-[#D97706] bg-[#FEF3C7] text-[#D97706]"
+                            : "bg-[#2563EB] text-white"
+                          : "border border-slate-200 bg-white text-[#0F172A] hover:bg-slate-50"
+                      }`}
+                    >
+                      {type === "noball" ? "No Ball" : type}
+                    </button>
+                  ),
+                )}
+
+                {extraType !== "none" ? (
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    aria-label="Extra runs"
+                    value={extraRuns}
+                    onChange={(e) => setExtraRuns(Number(e.target.value))}
+                    className="w-16 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-[#0F172A]"
+                  />
+                ) : null}
+
+                <button
+                  type="button"
+                  onClick={() => setShowWicketDrawer((v) => !v)}
+                  className={`ml-auto rounded-lg px-3.5 py-2 text-xs font-bold ${
+                    showWicketDrawer
+                      ? "bg-[#DC2626] text-white"
+                      : "border border-red-200 bg-[#FEE2E2] text-[#DC2626] hover:bg-red-100"
+                  }`}
+                >
+                  {showWicketDrawer ? "Wicket Active" : "WICKET"}
+                </button>
+              </div>
+
+              {/* No-Ball Basis Selector (shown when No Ball is active) */}
+              {extraType === "noball" ? (
+                <div className="rounded-xl border border-amber-300 bg-[#FFFBEB] p-3.5">
+                  <div className="text-xs font-bold text-[#D97706]">
+                    On what basis was the No-Ball called? (AI includes this live in commentary)
+                  </div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {NO_BALL_REASONS.map((reason) => (
+                      <button
+                        key={reason}
+                        type="button"
+                        onClick={() => setNoBallReason(reason)}
+                        className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                          noBallReason === reason
+                            ? "border-[#2563EB] bg-[#DBEAFE] text-[#2563EB]"
+                            : "border-amber-300 bg-white text-[#0F172A]"
+                        }`}
+                      >
+                        {reason}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Wicket Details Drawer */}
+              {showWicketDrawer ? (
+                <div className="grid gap-3 rounded-xl border border-red-200 bg-[#FEF2F2] p-3.5 sm:grid-cols-2">
+                  <select
+                    value={wicketType}
+                    onChange={(e) => setWicketType(e.target.value as WicketType)}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
+                  >
+                    <option value="bowled">Bowled</option>
+                    <option value="caught">Caught</option>
+                    <option value="lbw">LBW</option>
+                    <option value="run_out">Run Out</option>
+                    <option value="stumped">Stumped</option>
+                    <option value="hit_wicket">Hit Wicket</option>
+                    <option value="retired_hurt">Retired Hurt</option>
+                  </select>
+                  <select
+                    value={nextBatterId}
+                    onChange={(e) => setNextBatterId(e.target.value)}
+                    className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
+                  >
+                    <option value="">Select incoming batter...</option>
+                    {battingRoster.map((p) => (
+                      <option key={p.playerId} value={p.playerId}>
+                        Next: {p.displayName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ) : null}
+
+              {/* Shot Placement / Wagon Wheel Zone Picker */}
+              <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#0F172A]">
+                    Where Was Ball Hit? (Shot Zone for Wagon Wheel &amp; Live AI Commentary)
+                  </span>
+                  {shotZone ? (
+                    <button
+                      type="button"
+                      onClick={() => setShotZone("")}
+                      className="text-[11px] font-semibold text-[#2563EB] hover:underline"
+                    >
+                      Zone: {shotZone} (Clear)
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-slate-500">Optional</span>
+                  )}
+                </div>
+                <div className="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+                  {SHOT_ZONES.map((zone) => (
+                    <button
+                      key={zone}
+                      type="button"
+                      onClick={() => setShotZone((cur) => (cur === zone ? "" : zone))}
+                      className={`rounded-lg border px-2 py-1.5 text-xs transition ${
+                        shotZone === zone
+                          ? "border-[#2563EB] bg-[#DBEAFE] font-bold text-[#2563EB]"
+                          : "border-slate-200 bg-white font-medium text-[#0F172A] hover:border-slate-300"
+                      }`}
+                    >
+                      {zone}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Latest Commentary Feed Strip */}
+              {latestComment ? (
+                <div className="rounded-xl border border-green-200 bg-[#F0FDF4] p-3 text-xs">
+                  <span className="font-bold text-[#16A34A]">Latest Commentary:</span>{" "}
+                  <span className="text-[#0F172A]">{latestComment.text}</span>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        {/* Right Column: YouTube Live Broadcast + Match Controls */}
+        <div className="space-y-4">
+          <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-[#0F172A]">YouTube Live Broadcast</h2>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${
+                  ytStatus === "live"
+                    ? "bg-[#FEE2E2] text-[#DC2626]"
+                    : ytStatus === "scheduled"
+                      ? "bg-[#FEF3C7] text-[#D97706]"
+                      : "bg-slate-200 text-slate-700"
                 }`}
               >
-                {runs === 0 ? "DOT (0)" : `${runs}`}
+                {ytStatus}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              Save the official YouTube Live link for future public broadcast playback.
+            </p>
+
+            <div className="mt-3 space-y-3">
+              <input
+                type="url"
+                placeholder="https://www.youtube.com/watch?v=..."
+                value={ytUrl}
+                onChange={(e) => setYtUrl(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
+              />
+              <div className="grid grid-cols-3 gap-1.5">
+                {(["scheduled", "live", "ended"] as const).map((statusOpt) => (
+                  <button
+                    key={statusOpt}
+                    type="button"
+                    onClick={() => setYtStatus(statusOpt)}
+                    className={`rounded-lg border py-1.5 text-xs font-semibold capitalize ${
+                      ytStatus === statusOpt
+                        ? "border-[#2563EB] bg-[#DBEAFE] text-[#2563EB]"
+                        : "border-slate-200 bg-white text-slate-600"
+                    }`}
+                  >
+                    {statusOpt}
+                  </button>
+                ))}
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={savingBroadcast}
+                  onClick={handleSaveBroadcast}
+                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#2563EB] py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  {savingBroadcast ? "Saving..." : "Save Broadcast"}
+                </button>
+                {ytUrl ? (
+                  <a
+                    href={ytUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-[#0F172A] hover:bg-slate-50"
+                  >
+                    Open <ExternalLink className="h-3 w-3" />
+                  </a>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-4">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Match State Controls
+            </h3>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => handleMatchStatusUpdate("rain_delay")}
+                className="rounded-lg border border-amber-200 bg-[#FEF3C7] py-2 text-xs font-semibold text-[#D97706]"
+              >
+                Rain Delay
               </button>
-            ))}
+              <button
+                type="button"
+                onClick={() => handleMatchStatusUpdate("innings_break")}
+                className="rounded-lg border border-slate-200 bg-[#F8FAFC] py-2 text-xs font-semibold text-[#0F172A]"
+              >
+                Innings Break
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleMatchStatusUpdate("live")}
+              className="w-full rounded-lg border border-slate-200 bg-[#F8FAFC] py-2 text-xs font-semibold text-[#0F172A]"
+            >
+              Resume Live Play
+            </button>
+            <button
+              type="button"
+              onClick={() => handleMatchStatusUpdate("completed")}
+              className="w-full rounded-lg bg-[#16A34A] py-2 text-xs font-semibold text-white hover:bg-green-700"
+            >
+              Finalize Official Result
+            </button>
           </div>
         </div>
-      ) : null}
+      </div>
 
       {/* Correction Audit Trail */}
-      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
+      <section className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-5">
         <div className="flex items-center justify-between">
-          <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
-            <History className="h-4 w-4 text-emerald-400" />
-            Correction & Undo Audit History
+          <h2 className="flex items-center gap-2 text-sm font-bold text-[#0F172A]">
+            <History className="h-4 w-4 text-[#2563EB]" />
+            Correction &amp; Undo Audit History
           </h2>
           <button
             type="button"
             onClick={refreshCorrections}
-            className="text-xs text-emerald-400 hover:text-emerald-300"
+            className="text-xs font-semibold text-[#2563EB] hover:underline"
           >
             Refresh audit log
           </button>
         </div>
-        <ul className="mt-3 divide-y divide-slate-800 text-xs text-slate-400">
+        <ul className="mt-3 divide-y divide-slate-200 text-xs text-slate-600">
           {corrections.map((c) => (
             <li key={c.id} className="flex items-center justify-between py-2">
               <span>
-                <strong className="text-slate-200">{c.actionType}</strong> — {c.reason}
+                <strong className="text-[#0F172A]">{c.actionType}</strong> — {c.reason}
               </span>
               <span>{new Date(c.createdAt).toLocaleTimeString()}</span>
             </li>

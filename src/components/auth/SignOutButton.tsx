@@ -25,9 +25,9 @@ export function SignOutButton() {
       type="button"
       onClick={handleSignOut}
       disabled={loading}
-      className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-700 disabled:opacity-50"
+      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0F172A] transition hover:bg-slate-100 disabled:opacity-50"
     >
-      <LogOut className="h-3.5 w-3.5" />
+      <LogOut className="h-3.5 w-3.5 text-slate-600" />
       {loading ? "Signing out..." : "Sign out"}
     </button>
   );

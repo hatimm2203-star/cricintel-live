@@ -70,6 +70,24 @@ export function isGlobalSuperAdmin(assignments: readonly ScopedRoleAssignment[])
   );
 }
 
+const OPERATOR_ROLES = new Set<AppRole>([
+  "super_admin",
+  "tournament_admin",
+  "scorer",
+  "umpire",
+  "match_referee",
+  "team_manager",
+  "captain",
+  "coach_analyst",
+]);
+
+export function hasAnyOperatorAccess(assignments: readonly ScopedRoleAssignment[]): boolean {
+  const now = new Date();
+  return assignments.some(
+    (a) => isAssignmentActive(a, now) && OPERATOR_ROLES.has(a.role),
+  );
+}
+
 export function isSimpleTournamentMode(): boolean {
   return process.env.SIMPLE_TOURNAMENT_MODE?.trim().toLowerCase() === "true";
 }

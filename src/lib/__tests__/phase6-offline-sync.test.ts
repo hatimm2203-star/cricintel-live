@@ -31,6 +31,8 @@ function makeBaseSnapshot(lastSeq = 0, totalRuns = 0, legalBalls = 0): MatchScor
       isNoResult: false,
       resultSummary: null,
       currentInningsNumber: 1,
+      youtubeLiveUrl: null,
+      youtubeBroadcastStatus: "scheduled",
     },
     rules: {
       oversPerInnings: 20,

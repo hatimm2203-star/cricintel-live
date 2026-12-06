@@ -40,25 +40,30 @@ export function NotificationPrefsClient({
   ];
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-5">
+    <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-5">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2 text-sm font-semibold text-white">
-          <Bell className="h-4 w-4 text-emerald-400" />
+        <div className="flex items-center gap-2 text-sm font-bold text-[#0F172A]">
+          <Bell className="h-4 w-4 text-[#2563EB]" />
           Notification Preferences
         </div>
-        {saved ? <span className="text-[11px] text-emerald-300">Saved</span> : null}
+        {saved ? (
+          <span className="rounded-full bg-[#DCFCE7] px-2 py-0.5 text-[11px] font-semibold text-[#16A34A]">
+            Saved
+          </span>
+        ) : null}
       </div>
-      <div className="mt-3 space-y-2">
+      <div className="mt-3 space-y-2.5">
         {items.map((item) => (
           <label
             key={item.key}
-            className="flex cursor-pointer items-center justify-between text-xs text-slate-300"
+            className="flex cursor-pointer items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-[#0F172A]"
           >
             <span>{item.label}</span>
             <input
               type="checkbox"
               checked={prefs[item.key]}
               onChange={() => toggle(item.key)}
+              className="accent-[#2563EB]"
             />
           </label>
         ))}

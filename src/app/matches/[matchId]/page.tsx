@@ -1,13 +1,21 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
-import { getDb } from "@/lib/db";
-import { buildMatchScorecardSnapshot } from "@/lib/scoring/service";
+import { OperatorAccessDenied } from "@/components/auth/OperatorAccessDenied";
+import { AdminShell } from "@/components/layout/AdminShell";
 import { MatchCenterClient } from "@/components/matches/MatchCenterClient";
+import { getDb } from "@/lib/db";
+import {
+  getServerSessionContext,
+  hasAnyOperatorAccess,
+  isGlobalSuperAdmin,
+  isSimpleTournamentMode,
+} from "@/lib/rbac/server";
+import { buildMatchScorecardSnapshot } from "@/lib/scoring/service";
 
 export const dynamic = "force-dynamic";
 
-export default async function MatchCenterPage({
+export default async function MatchScorecardReviewPage({
   params,
 }: {
   params: Promise<{ matchId: string }>;
@@ -16,6 +24,14 @@ export default async function MatchCenterPage({
   const parsed = z.string().uuid().safeParse(matchId);
   if (!parsed.success) {
     notFound();
+  }
+
+  const ctx = await getServerSessionContext();
+  if (!ctx) {
+    redirect(`/login?next=/matches/${parsed.data}`);
+  }
+  if (!hasAnyOperatorAccess(ctx.assignments)) {
+    return <OperatorAccessDenied email={ctx.user.email} />;
   }
 
   const db = getDb();
@@ -27,40 +43,31 @@ export default async function MatchCenterPage({
   }
 
   return (
-    <main className="mx-auto min-h-screen max-w-5xl px-6 py-10">
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <Link
-            href={`/tournaments/${snapshot.match.tournamentId}`}
-            className="text-xs font-medium text-emerald-400 hover:text-emerald-300"
-          >
-            ← Tournament Hub
-          </Link>
-          <h1 className="mt-2 text-2xl font-bold text-white">
-            Match Center — Match #{snapshot.match.matchNumber}
-          </h1>
-          <p className="text-xs text-slate-400">
-            {snapshot.match.stageLabel} • {snapshot.match.venue}
-          </p>
-        </div>
-
-        <div className="flex gap-2">
+    <AdminShell
+      user={ctx.user}
+      isSuperAdmin={isGlobalSuperAdmin(ctx.assignments)}
+      simpleMode={isSimpleTournamentMode()}
+      activeKey="matches"
+      title={`Operator Scorecard Review — Match #${snapshot.match.matchNumber}`}
+      subtitle={`${snapshot.match.stageLabel} • ${snapshot.match.venue}`}
+      actions={
+        <>
           <Link
             href={`/matches/${snapshot.match.id}/setup`}
-            className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800"
+            className="rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#0F172A] hover:bg-slate-100"
           >
-            Playing XI & Officials
+            Playing XI &amp; Officials
           </Link>
           <Link
             href={`/scorer/${snapshot.match.id}`}
-            className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20"
+            className="rounded-lg bg-[#2563EB] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
           >
-            Scorer Desk
+            Open Live Control →
           </Link>
-        </div>
-      </div>
-
+        </>
+      }
+    >
       <MatchCenterClient initialSnapshot={snapshot} />
-    </main>
+    </AdminShell>
   );
 }

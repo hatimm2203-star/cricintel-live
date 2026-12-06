@@ -31,6 +31,8 @@ const SAMPLE_SNAPSHOT: MatchScorecardSnapshot = {
     isNoResult: false,
     resultSummary: null,
     currentInningsNumber: 1,
+    youtubeLiveUrl: null,
+    youtubeBroadcastStatus: "scheduled",
   },
   rules: {
     oversPerInnings: 20,

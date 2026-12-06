@@ -61,6 +61,8 @@ export interface MatchScorecardSnapshot {
     isNoResult: boolean;
     resultSummary: string | null;
     currentInningsNumber: number;
+    youtubeLiveUrl: string | null;
+    youtubeBroadcastStatus: string;
   };
   rules: CricketRulesConfig & {
     winPoints: number;
@@ -240,6 +242,8 @@ export async function buildMatchScorecardSnapshot(
       isNoResult: matchRow.isNoResult,
       resultSummary: matchRow.resultSummary,
       currentInningsNumber: matchRow.currentInningsNumber,
+      youtubeLiveUrl: matchRow.youtubeLiveUrl ?? null,
+      youtubeBroadcastStatus: matchRow.youtubeBroadcastStatus ?? "scheduled",
     },
     rules,
     teams: Object.fromEntries(teamRows.map((t) => [t.id, t])),
@@ -390,6 +394,8 @@ async function rebuildInningsProjectionsInTx(params: {
     wicketType: d.wicketType,
     dismissedPlayerId: d.dismissedPlayerId,
     fielderId: d.fielderId,
+    shotZone: d.shotZone,
+    noBallReason: d.noBallReason,
   }));
 
   const replayed = replayInnings({
@@ -606,6 +612,7 @@ export interface RecordDeliveryParams {
   pitchX?: number | null;
   pitchY?: number | null;
   shotZone?: string | null;
+  noBallReason?: string | null;
   clientRecordedAt?: string | null;
   ipAddress?: string | null;
 }
@@ -710,6 +717,7 @@ export async function recordDeliveryTransaction(params: RecordDeliveryParams): P
       pitchX: params.pitchX ?? null,
       pitchY: params.pitchY ?? null,
       shotZone: params.shotZone ?? null,
+      noBallReason: params.noBallReason ?? null,
     };
 
     const validationError = validateDeliveryAgainstRules({
@@ -766,6 +774,7 @@ export async function recordDeliveryTransaction(params: RecordDeliveryParams): P
         pitchX: params.pitchX !== undefined && params.pitchX !== null ? String(params.pitchX) : null,
         pitchY: params.pitchY !== undefined && params.pitchY !== null ? String(params.pitchY) : null,
         shotZone: params.shotZone ?? null,
+        noBallReason: params.noBallReason ?? null,
         idempotencyKey: params.idempotencyKey,
         clientRecordedAt: params.clientRecordedAt ? new Date(params.clientRecordedAt) : null,
         recordedBy: params.actorUserId,

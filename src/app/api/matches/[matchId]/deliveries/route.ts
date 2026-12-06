@@ -42,6 +42,7 @@ const recordDeliverySchema = z.object({
   pitchX: z.number().min(-100).max(100).nullable().optional(),
   pitchY: z.number().min(-100).max(100).nullable().optional(),
   shotZone: z.string().max(40).nullable().optional(),
+  noBallReason: z.string().max(80).nullable().optional(),
   clientRecordedAt: z.string().datetime().nullable().optional(),
 });
 
@@ -84,6 +85,7 @@ export async function POST(
       pitchX: body.pitchX ?? null,
       pitchY: body.pitchY ?? null,
       shotZone: body.shotZone ?? null,
+      noBallReason: body.noBallReason ?? null,
       clientRecordedAt: body.clientRecordedAt ?? null,
       ipAddress: getClientIp(request),
     });

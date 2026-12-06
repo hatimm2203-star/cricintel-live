@@ -1,12 +1,17 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { desc } from "drizzle-orm";
-import { ShieldAlert } from "lucide-react";
+import { OperatorAccessDenied } from "@/components/auth/OperatorAccessDenied";
+import { AdminShell } from "@/components/layout/AdminShell";
+import { TournamentConsoleClient } from "@/components/tournaments/TournamentConsoleClient";
 import { getDb } from "@/lib/db";
 import { players, teams, tournaments } from "@/lib/db/schema";
 import { ROLE_PERMISSIONS } from "@/lib/rbac/permissions";
-import { getServerSessionContext } from "@/lib/rbac/server";
-import { TournamentConsoleClient } from "@/components/tournaments/TournamentConsoleClient";
+import {
+  getServerSessionContext,
+  isGlobalSuperAdmin,
+  isSimpleTournamentMode,
+} from "@/lib/rbac/server";
 
 export const dynamic = "force-dynamic";
 
@@ -29,21 +34,10 @@ export default async function ManageTournamentsPage() {
 
   if (!canManageOps) {
     return (
-      <main className="mx-auto flex min-h-screen max-w-xl flex-col justify-center px-6">
-        <div className="rounded-2xl border border-rose-500/30 bg-slate-900 p-8 text-center">
-          <ShieldAlert className="mx-auto h-10 w-10 text-rose-400" />
-          <h1 className="mt-4 text-xl font-bold text-white">403 — Access Denied</h1>
-          <p className="mt-2 text-xs text-slate-400">
-            Tournament, Team, and Squad management requires an authorized operator role.
-          </p>
-          <Link
-            href="/tournaments"
-            className="mt-6 inline-block rounded-lg bg-slate-800 px-4 py-2 text-xs font-medium text-white hover:bg-slate-700"
-          >
-            Back to Tournaments
-          </Link>
-        </div>
-      </main>
+      <OperatorAccessDenied
+        email={ctx.user.email}
+        reason="Tournament and squad management requires an authorized operator role."
+      />
     );
   }
 
@@ -74,28 +68,28 @@ export default async function ManageTournamentsPage() {
   ]);
 
   return (
-    <main className="mx-auto min-h-screen max-w-6xl px-6 py-12">
-      <header className="mb-8 flex items-center justify-between">
-        <div>
-          <Link
-            href="/tournaments"
-            className="text-xs font-medium text-emerald-400 hover:text-emerald-300"
-          >
-            ← Back to Tournaments
-          </Link>
-          <h1 className="mt-2 text-2xl font-bold text-white">Tournament & Squad Console</h1>
-          <p className="text-xs text-slate-400">
-            Configure competitions, rosters, fixtures, and Vercel Blob media assets.
-          </p>
-        </div>
-      </header>
-
+    <AdminShell
+      user={ctx.user}
+      isSuperAdmin={isGlobalSuperAdmin(ctx.assignments)}
+      simpleMode={isSimpleTournamentMode()}
+      activeKey="tournament"
+      title="Tournament Management"
+      subtitle="Configure competitions, status lifecycle, rules, squads, fixtures, and NRR standings."
+      actions={
+        <Link
+          href="/tournaments"
+          className="rounded-lg border border-slate-200 bg-[#F8FAFC] px-3.5 py-2 text-xs font-semibold text-[#0F172A] hover:bg-slate-100"
+        >
+          Browse All Tournaments
+        </Link>
+      }
+    >
       <TournamentConsoleClient
         initialTournaments={tournamentRows}
         initialTeams={teamRows}
         initialPlayers={playerRows}
         canCreateTournament={canCreateTournament}
       />
-    </main>
+    </AdminShell>
   );
 }

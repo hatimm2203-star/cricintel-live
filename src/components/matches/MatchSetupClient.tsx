@@ -127,22 +127,22 @@ export function MatchSetupClient({
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       {error ? (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-xs text-rose-200">
+        <div className="rounded-xl border border-red-200 bg-[#FEE2E2] p-4 text-xs font-medium text-[#DC2626]">
           {error}
         </div>
       ) : null}
       {notice ? (
-        <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs text-emerald-200">
+        <div className="rounded-xl border border-green-200 bg-[#DCFCE7] p-4 text-xs font-medium text-[#16A34A]">
           {notice}
         </div>
       ) : null}
 
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-800 bg-slate-900/70 p-4">
-        <div className="text-xs text-slate-300">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
+        <div className="text-xs text-[#0F172A]">
           Playing XI Status:{" "}
-          <strong className={locked ? "text-amber-300" : "text-emerald-300"}>
+          <strong className={locked ? "text-[#D97706]" : "text-[#16A34A]"}>
             {locked ? "Locked (Post-Toss)" : "Open for Submission"}
           </strong>
         </div>
@@ -150,7 +150,7 @@ export function MatchSetupClient({
           <button
             type="button"
             onClick={toggleLock}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-700"
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-[#0F172A] hover:bg-slate-50"
           >
             {locked ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />}
             {locked ? "Unlock Playing XI" : "Verify & Lock XI"}
@@ -177,13 +177,15 @@ export function MatchSetupClient({
         ].map((panel) => (
           <div
             key={panel.team.id}
-            className="rounded-xl border border-slate-800 bg-slate-900/70 p-5"
+            className="rounded-xl border border-slate-200 bg-white p-5"
           >
-            <h2 className="flex items-center justify-between text-sm font-semibold text-white">
+            <h2 className="flex items-center justify-between text-sm font-bold text-[#0F172A]">
               <span>
                 {panel.team.name} ({panel.team.shortCode})
               </span>
-              <span className="text-xs text-slate-400">{panel.selected.length} selected</span>
+              <span className="text-xs font-semibold text-slate-500">
+                {panel.selected.length} selected
+              </span>
             </h2>
 
             <div className="mt-4 space-y-2">
@@ -192,14 +194,15 @@ export function MatchSetupClient({
                 return (
                   <label
                     key={p.playerId}
-                    className="flex cursor-pointer items-center justify-between rounded-lg border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs text-slate-200"
+                    className="flex cursor-pointer items-center justify-between rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 py-2 text-xs text-[#0F172A]"
                   >
-                    <span className="flex items-center gap-2">
+                    <span className="flex items-center gap-2 font-medium">
                       <input
                         type="checkbox"
                         disabled={!panel.canSubmit || (locked && !isSuperAdmin)}
                         checked={isChecked}
                         onChange={() => togglePlayer(panel.side, p.playerId)}
+                        className="accent-[#2563EB]"
                       />
                       {p.displayName}
                     </span>
@@ -217,7 +220,7 @@ export function MatchSetupClient({
                 type="button"
                 disabled={(locked && !isSuperAdmin) || panel.selected.length === 0}
                 onClick={() => submitXi(panel.team.id, panel.selected)}
-                className="mt-4 inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-40"
+                className="mt-4 inline-flex items-center gap-2 rounded-lg bg-[#2563EB] px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40"
               >
                 <CheckSquare className="h-3.5 w-3.5" />
                 Save {panel.team.shortCode} XI
@@ -227,17 +230,17 @@ export function MatchSetupClient({
         ))}
       </div>
 
-      <section className="rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-        <h2 className="flex items-center gap-2 text-sm font-semibold text-white">
-          <UserCheck className="h-4 w-4 text-emerald-400" />
+      <section className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-5">
+        <h2 className="flex items-center gap-2 text-sm font-bold text-[#0F172A]">
+          <UserCheck className="h-4 w-4 text-[#2563EB]" />
           Assigned Match Officials
         </h2>
 
-        <ul className="mt-3 divide-y divide-slate-800 text-xs">
+        <ul className="mt-3 divide-y divide-slate-200 text-xs">
           {officials.map((o) => (
-            <li key={o.id} className="flex items-center justify-between py-2 text-slate-300">
-              <span>{o.userName}</span>
-              <span className="rounded bg-slate-800 px-2 py-0.5 text-[11px] text-emerald-300">
+            <li key={o.id} className="flex items-center justify-between py-2 text-[#0F172A]">
+              <span className="font-medium">{o.userName}</span>
+              <span className="rounded bg-[#DBEAFE] px-2 py-0.5 text-[11px] font-semibold text-[#2563EB]">
                 {o.officialRole}
               </span>
             </li>
@@ -254,7 +257,7 @@ export function MatchSetupClient({
               placeholder="Official User ID"
               value={officialUserId}
               onChange={(e) => setOfficialUserId(e.target.value)}
-              className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
             />
             <select
               value={officialRole}
@@ -268,7 +271,7 @@ export function MatchSetupClient({
                     | "match_referee",
                 )
               }
-              className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
             >
               <option value="primary_scorer">Primary Scorer</option>
               <option value="backup_scorer">Backup Scorer</option>
@@ -278,7 +281,7 @@ export function MatchSetupClient({
             </select>
             <button
               type="submit"
-              className="rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
+              className="rounded-lg bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
             >
               Assign Official
             </button>

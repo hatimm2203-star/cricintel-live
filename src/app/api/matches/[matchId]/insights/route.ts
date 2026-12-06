@@ -52,9 +52,17 @@ export async function POST(
       request.headers,
     );
 
+    const rawBody = await request.json().catch(() => ({}));
+    const body = z
+      .object({ prompt: z.string().max(400).optional() })
+      .safeParse(rawBody);
+
     const db = getDb();
     const snapshot = await buildMatchScorecardSnapshot(db, validMatchId.data);
-    const insightPayload = await generateMatchInsight(snapshot);
+    const insightPayload = await generateMatchInsight(
+      snapshot,
+      body.success ? body.data.prompt : undefined,
+    );
 
     const [saved] = await db.transaction(async (tx) => {
       const [row] = await tx

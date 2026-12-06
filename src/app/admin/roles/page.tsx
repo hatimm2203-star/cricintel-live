@@ -1,11 +1,14 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ShieldAlert } from "lucide-react";
+import { OperatorAccessDenied } from "@/components/auth/OperatorAccessDenied";
+import { AdminShell } from "@/components/layout/AdminShell";
 import { getDb } from "@/lib/db";
 import { tournaments, users } from "@/lib/db/schema";
 import { ROLE_PERMISSIONS } from "@/lib/rbac/permissions";
 import {
   getServerSessionContext,
+  isGlobalSuperAdmin,
+  isSimpleTournamentMode,
   listScopedRoleAssignments,
   type SessionContext,
 } from "@/lib/rbac/server";
@@ -52,22 +55,10 @@ export default async function AdminRolesPage({
   const scope = pickManageableScope(ctx);
   if (!scope.isSuperAdmin && !scope.tournamentId) {
     return (
-      <main className="mx-auto flex min-h-screen max-w-xl flex-col justify-center px-6">
-        <div className="rounded-2xl border border-rose-500/30 bg-slate-900 p-8 text-center">
-          <ShieldAlert className="mx-auto h-10 w-10 text-rose-400" />
-          <h1 className="mt-4 text-xl font-bold text-white">403 — Access Denied</h1>
-          <p className="mt-2 text-xs text-slate-400">
-            Your active roles do not permit role administration. Access is enforced on the
-            server.
-          </p>
-          <Link
-            href="/dashboard"
-            className="mt-6 inline-block rounded-lg bg-slate-800 px-4 py-2 text-xs font-medium text-white hover:bg-slate-700"
-          >
-            Return to dashboard
-          </Link>
-        </div>
-      </main>
+      <OperatorAccessDenied
+        email={ctx.user.email}
+        reason="Your active roles do not permit role administration."
+      />
     );
   }
 
@@ -99,22 +90,22 @@ export default async function AdminRolesPage({
   }));
 
   return (
-    <main className="mx-auto min-h-screen max-w-5xl px-6 py-12">
-      <div className="mb-8 flex items-center justify-between">
-        <div>
-          <Link
-            href="/dashboard"
-            className="text-xs font-medium text-emerald-400 hover:text-emerald-300"
-          >
-            ← Back to dashboard
-          </Link>
-          <h1 className="mt-2 text-2xl font-bold text-white">Scoped Role Administration</h1>
-          <p className="text-xs text-slate-400">
-            Manage global, tournament, team, and match permissions with immutable audit logging.
-          </p>
-        </div>
-      </div>
-
+    <AdminShell
+      user={ctx.user}
+      isSuperAdmin={isGlobalSuperAdmin(ctx.assignments)}
+      simpleMode={isSimpleTournamentMode()}
+      activeKey="administration"
+      title="Scoped Role Administration"
+      subtitle="Grant or revoke global, tournament, team, and match permissions with immutable audit logging."
+      actions={
+        <Link
+          href="/admin"
+          className="rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 text-xs font-semibold text-[#0F172A] hover:bg-slate-100"
+        >
+          ← Admin Hub
+        </Link>
+      }
+    >
       <RoleManagementClient
         initialAssignments={mapped}
         tournaments={tournamentList}
@@ -122,6 +113,6 @@ export default async function AdminRolesPage({
         initialTargetUserId={initialUserId ?? ""}
         isSuperAdmin={scope.isSuperAdmin}
       />
-    </main>
+    </AdminShell>
   );
 }

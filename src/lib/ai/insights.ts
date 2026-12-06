@@ -55,6 +55,28 @@ export function buildDeterministicMatchInsight(
     momentumNotes.push(
       `${team?.shortCode ?? `Inn ${inn.inningsNumber}`}: ${inn.totalRuns}/${inn.totalWickets} in ${inn.oversDisplay} overs (RR ${runRate}, extras ${inn.extrasTotal}).`,
     );
+
+    const zoneTotals = new Map<string, number>();
+    const nbReasons: string[] = [];
+    for (const del of inn.recentDeliveries) {
+      if (del.shotZone && del.shotZone !== "Defended / No Shot") {
+        zoneTotals.set(del.shotZone, (zoneTotals.get(del.shotZone) ?? 0) + del.runsBatter);
+      }
+      if (del.extraType === "noball" && del.noBallReason) {
+        nbReasons.push(del.noBallReason);
+      }
+    }
+    const topZone = Array.from(zoneTotals.entries()).sort((a, b) => b[1] - a[1])[0];
+    if (topZone && topZone[1] > 0) {
+      momentumNotes.push(
+        `Top scoring zone for ${team?.shortCode ?? `Inn ${inn.inningsNumber}`}: ${topZone[0]} (${topZone[1]} runs in recent deliveries).`,
+      );
+    }
+    if (nbReasons.length > 0) {
+      momentumNotes.push(
+        `No-ball discipline alert (${team?.shortCode ?? `Inn ${inn.inningsNumber}`}): ${nbReasons.join(", ")}.`,
+      );
+    }
   }
 
   let winContext = "Match awaiting first innings momentum.";
@@ -92,8 +114,12 @@ export function buildDeterministicMatchInsight(
 
 export async function generateMatchInsight(
   snapshot: MatchScorecardSnapshot,
+  focusPrompt?: string | null,
 ): Promise<MatchInsightPayload> {
   const base = buildDeterministicMatchInsight(snapshot);
+  if (focusPrompt?.trim()) {
+    base.momentumNotes.unshift(`Operator Focus: ${focusPrompt.trim()}`);
+  }
   const apiKey = process.env.OPENAI_API_KEY?.trim();
   if (!apiKey) {
     return base;
@@ -119,6 +145,7 @@ export async function generateMatchInsight(
           {
             role: "user",
             content: JSON.stringify({
+              operatorQuestion: focusPrompt?.trim() || null,
               match: snapshot.match,
               deterministicSummary: base,
             }),

@@ -1,9 +1,11 @@
 import Link from "next/link";
 import Image from "next/image";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
-import { Shield, Users, CalendarDays, ClipboardList, BarChart2 } from "lucide-react";
+import { Users, CalendarDays, ClipboardList, BarChart2 } from "lucide-react";
+import { OperatorAccessDenied } from "@/components/auth/OperatorAccessDenied";
+import { AdminShell } from "@/components/layout/AdminShell";
 import { getDb } from "@/lib/db";
 import {
   matches,
@@ -16,12 +18,16 @@ import {
   tournamentTeams,
   tournaments,
 } from "@/lib/db/schema";
-import { isAssignmentAuthorized } from "@/lib/rbac/guard";
-import { getServerSessionContext } from "@/lib/rbac/server";
+import {
+  getServerSessionContext,
+  hasAnyOperatorAccess,
+  isGlobalSuperAdmin,
+  isSimpleTournamentMode,
+} from "@/lib/rbac/server";
 
 export const dynamic = "force-dynamic";
 
-export default async function TournamentDetailPage({
+export default async function TournamentDetailAdminPage({
   params,
 }: {
   params: Promise<{ tournamentId: string }>;
@@ -30,6 +36,14 @@ export default async function TournamentDetailPage({
   const parsed = z.string().uuid().safeParse(tournamentId);
   if (!parsed.success) {
     notFound();
+  }
+
+  const ctx = await getServerSessionContext();
+  if (!ctx) {
+    redirect(`/login?next=/tournaments/${parsed.data}`);
+  }
+  if (!hasAnyOperatorAccess(ctx.assignments)) {
+    return <OperatorAccessDenied email={ctx.user.email} />;
   }
 
   const db = getDb();
@@ -49,19 +63,6 @@ export default async function TournamentDetailPage({
 
   if (!tournament) {
     notFound();
-  }
-
-  if (tournament.status === "draft" || tournament.status === "archived") {
-    const ctx = await getServerSessionContext();
-    const canSee =
-      ctx &&
-      isAssignmentAuthorized(ctx.assignments, "tournament.manage", {
-        scopeType: "tournament",
-        scopeId: tournament.id,
-      });
-    if (!canSee) {
-      notFound();
-    }
   }
 
   const [rules] = await db
@@ -116,220 +117,224 @@ export default async function TournamentDetailPage({
   const teamMap = new Map(enrolledTeams.map((t) => [t.id, t]));
 
   return (
-    <main className="mx-auto min-h-screen max-w-6xl px-6 py-12">
-      <div className="border-b border-slate-800 pb-6">
-        <Link
-          href="/tournaments"
-          className="text-xs font-medium text-emerald-400 hover:text-emerald-300"
-        >
-          ← All Tournaments
-        </Link>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-3xl font-bold text-white">{tournament.name}</h1>
-            <p className="mt-1 text-xs text-slate-400">
-              {tournament.format} • Season {tournament.season} • Status: {tournament.status}
-            </p>
+    <AdminShell
+      user={ctx.user}
+      isSuperAdmin={isGlobalSuperAdmin(ctx.assignments)}
+      simpleMode={isSimpleTournamentMode()}
+      activeKey="tournament"
+      title={tournament.name}
+      subtitle={`${tournament.format} • Season ${tournament.season} • Status: ${tournament.status}`}
+      actions={
+        <>
+          <Link
+            href="/tournaments/manage"
+            className="rounded-lg border border-slate-200 bg-[#F8FAFC] px-3.5 py-2 text-xs font-semibold text-[#0F172A] hover:bg-slate-100"
+          >
+            Edit Rules &amp; Status
+          </Link>
+          <Link
+            href="/matches"
+            className="rounded-lg bg-[#2563EB] px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+          >
+            Schedule &amp; YouTube Links
+          </Link>
+        </>
+      }
+    >
+      <div className="space-y-8">
+        {rules ? (
+          <div className="flex flex-wrap gap-2 text-xs">
+            <span className="rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 font-semibold text-[#0F172A]">
+              {rules.oversPerInnings} Overs / Innings
+            </span>
+            <span className="rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 font-semibold text-[#0F172A]">
+              Max {rules.maxOversPerBowler} Overs / Bowler
+            </span>
+            <span className="rounded-lg border border-slate-200 bg-[#F8FAFC] px-3 py-1.5 font-semibold text-[#16A34A]">
+              Win {rules.winPoints} pts / Tie {rules.tiePoints} pt
+            </span>
           </div>
-          {rules ? (
-            <div className="flex flex-wrap gap-2 text-xs">
-              <span className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-slate-300">
-                {rules.oversPerInnings} Overs / Innings
-              </span>
-              <span className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-slate-300">
-                Max {rules.maxOversPerBowler} Overs / Bowler
-              </span>
-              <span className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-slate-300">
-                Win {rules.winPoints} pts / Tie {rules.tiePoints} pt
-              </span>
-            </div>
-          ) : null}
-        </div>
-      </div>
+        ) : null}
 
-      <section className="mt-8">
-        <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-slate-400">
-          <Users className="h-4 w-4 text-emerald-400" />
-          Enrolled Teams & Squads ({enrolledTeams.length})
-        </h2>
-        <div className="mt-4 grid gap-4 md:grid-cols-2">
-          {enrolledTeams.map((team) => {
-            const roster = squadMembers.filter((m) => m.teamId === team.id);
-            return (
-              <div
-                key={team.id}
-                className="rounded-xl border border-slate-800 bg-slate-900/70 p-5"
-              >
-                <div className="flex items-center gap-3">
-                  {team.logoUrl ? (
-                    <Image
-                      src={team.logoUrl}
-                      alt={`${team.name} logo`}
-                      width={40}
-                      height={40}
-                      className="h-10 w-10 rounded-lg border border-slate-700 object-cover"
-                    />
-                  ) : (
-                    <div
-                      className="flex h-10 w-10 items-center justify-center rounded-lg text-xs font-bold text-white"
-                      style={{ backgroundColor: team.primaryColor }}
-                    >
-                      {team.shortCode}
+        <section>
+          <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
+            <Users className="h-4 w-4 text-[#2563EB]" />
+            Enrolled Teams &amp; Squads ({enrolledTeams.length})
+          </h2>
+          <div className="mt-3 grid gap-4 md:grid-cols-2">
+            {enrolledTeams.map((team) => {
+              const roster = squadMembers.filter((m) => m.teamId === team.id);
+              return (
+                <div
+                  key={team.id}
+                  className="rounded-xl border border-slate-200 bg-white p-5"
+                >
+                  <div className="flex items-center gap-3">
+                    {team.logoUrl ? (
+                      <Image
+                        src={team.logoUrl}
+                        alt={`${team.name} logo`}
+                        width={40}
+                        height={40}
+                        className="h-10 w-10 rounded-lg border border-slate-200 object-cover"
+                      />
+                    ) : (
+                      <div
+                        className="flex h-10 w-10 items-center justify-center rounded-lg text-xs font-bold text-white"
+                        style={{ backgroundColor: team.primaryColor }}
+                      >
+                        {team.shortCode}
+                      </div>
+                    )}
+                    <div>
+                      <h3 className="text-base font-bold text-[#0F172A]">{team.name}</h3>
+                      <p className="text-xs text-slate-500">
+                        {team.shortCode} • {roster.length} squad players
+                      </p>
                     </div>
-                  )}
+                  </div>
+
+                  <ul className="mt-4 divide-y divide-slate-100 text-xs">
+                    {roster.map((player) => (
+                      <li
+                        key={player.playerId}
+                        className="flex items-center justify-between py-2 text-[#0F172A]"
+                      >
+                        <span className="font-medium">
+                          {player.jerseyNumber !== null ? `#${player.jerseyNumber} ` : ""}
+                          {player.displayName}
+                        </span>
+                        <span className="text-[11px] text-slate-500">
+                          {player.playingRole}
+                          {player.squadRole !== "player" ? ` • ${player.squadRole}` : ""}
+                        </span>
+                      </li>
+                    ))}
+                    {roster.length === 0 ? (
+                      <li className="py-2 text-slate-500">No players registered yet.</li>
+                    ) : null}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        <section>
+          <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
+            <CalendarDays className="h-4 w-4 text-[#2563EB]" />
+            Fixtures &amp; Match Setup ({fixtures.length})
+          </h2>
+          <div className="mt-3 space-y-3">
+            {fixtures.map((match) => {
+              const home = teamMap.get(match.homeTeamId);
+              const away = teamMap.get(match.awayTeamId);
+              return (
+                <div
+                  key={match.id}
+                  className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4"
+                >
                   <div>
-                    <h3 className="text-base font-bold text-white">{team.name}</h3>
-                    <p className="text-xs text-slate-400">
-                      {team.shortCode} • {roster.length} squad players
-                    </p>
-                  </div>
-                </div>
-
-                <ul className="mt-4 divide-y divide-slate-800/80 text-xs">
-                  {roster.map((player) => (
-                    <li
-                      key={player.playerId}
-                      className="flex items-center justify-between py-2 text-slate-300"
-                    >
+                    <div className="text-xs text-slate-500">
+                      Match #{match.matchNumber} • {match.stageLabel} • {match.venue}
+                    </div>
+                    <div className="mt-1 text-base font-bold text-[#0F172A]">
+                      {home?.name ?? "Home"} ({home?.shortCode ?? "HOM"}) vs{" "}
+                      {away?.name ?? "Away"} ({away?.shortCode ?? "AWY"})
+                    </div>
+                    <div className="mt-1 flex items-center gap-3 text-[11px] text-slate-500">
+                      <span>Status: {match.status}</span>
                       <span>
-                        {player.jerseyNumber !== null ? `#${player.jerseyNumber} ` : ""}
-                        {player.displayName}
+                        Playing XI: {match.playingXiLocked ? "Locked by Umpire" : "Open"}
                       </span>
-                      <span className="text-[11px] text-slate-400">
-                        {player.playingRole}
-                        {player.squadRole !== "player" ? ` • ${player.squadRole}` : ""}
-                      </span>
-                    </li>
-                  ))}
-                  {roster.length === 0 ? (
-                    <li className="py-2 text-slate-500">No players registered yet.</li>
-                  ) : null}
-                </ul>
-              </div>
-            );
-          })}
-        </div>
-      </section>
+                    </div>
+                  </div>
 
-      <section className="mt-10">
-        <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-slate-400">
-          <CalendarDays className="h-4 w-4 text-emerald-400" />
-          Fixtures & Match Setup ({fixtures.length})
-        </h2>
-        <div className="mt-4 space-y-3">
-          {fixtures.map((match) => {
-            const home = teamMap.get(match.homeTeamId);
-            const away = teamMap.get(match.awayTeamId);
-            return (
-              <div
-                key={match.id}
-                className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-800 bg-slate-900/60 p-4"
-              >
-                <div>
-                  <div className="text-xs text-slate-400">
-                    Match #{match.matchNumber} • {match.stageLabel} • {match.venue}
-                  </div>
-                  <div className="mt-1 text-base font-semibold text-white">
-                    {home?.name ?? "Home"} ({home?.shortCode ?? "HOM"}) vs{" "}
-                    {away?.name ?? "Away"} ({away?.shortCode ?? "AWY"})
-                  </div>
-                  <div className="mt-1 flex items-center gap-3 text-[11px] text-slate-400">
-                    <span>Status: {match.status}</span>
-                    <span>
-                      Playing XI: {match.playingXiLocked ? "Locked by Umpire" : "Open"}
-                    </span>
+                  <div className="flex flex-wrap gap-2">
+                    <Link
+                      href={`/matches/${match.id}`}
+                      className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#0F172A] hover:bg-slate-50"
+                    >
+                      Scorecard Review
+                    </Link>
+                    <Link
+                      href={`/matches/${match.id}/setup`}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-[#0F172A] hover:bg-slate-50"
+                    >
+                      <ClipboardList className="h-3.5 w-3.5" />
+                      Playing XI &amp; Officials
+                    </Link>
+                    <Link
+                      href={`/scorer/${match.id}`}
+                      className="rounded-lg bg-[#2563EB] px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+                    >
+                      Live Control →
+                    </Link>
                   </div>
                 </div>
-
-                <div className="flex flex-wrap gap-2">
-                  <Link
-                    href={`/matches/${match.id}`}
-                    className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400"
-                  >
-                    Match Center
-                  </Link>
-                  <Link
-                    href={`/matches/${match.id}/setup`}
-                    className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700"
-                  >
-                    <ClipboardList className="h-3.5 w-3.5" />
-                    Playing XI & Officials
-                  </Link>
-                  <Link
-                    href={`/scorer/${match.id}`}
-                    className="inline-flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-medium text-emerald-300 hover:bg-emerald-500/20"
-                  >
-                    Open Scorer Desk
-                  </Link>
-                </div>
+              );
+            })}
+            {fixtures.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-300 bg-[#F8FAFC] p-6 text-xs text-slate-500">
+                No fixtures scheduled yet.
               </div>
-            );
-          })}
-          {fixtures.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-800 p-6 text-xs text-slate-500">
-              No fixtures scheduled yet.
-            </div>
-          ) : null}
-        </div>
-      </section>
+            ) : null}
+          </div>
+        </section>
 
-      <section className="mt-10">
-        <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-slate-400">
-          <BarChart2 className="h-4 w-4 text-emerald-400" />
-          Points Table & Net Run Rate
-        </h2>
-        <div className="mt-4 overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/70">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-800 bg-slate-950/60 text-slate-400">
-              <tr>
-                <th className="px-4 py-3">Team</th>
-                <th className="px-4 py-3 text-right">P</th>
-                <th className="px-4 py-3 text-right">W</th>
-                <th className="px-4 py-3 text-right">L</th>
-                <th className="px-4 py-3 text-right">T</th>
-                <th className="px-4 py-3 text-right">NR</th>
-                <th className="px-4 py-3 text-right">NRR</th>
-                <th className="px-4 py-3 text-right">Pts</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/80">
-              {standingsRows.map((row) => {
-                const t = teamMap.get(row.teamId);
-                return (
-                  <tr key={row.id}>
-                    <td className="px-4 py-3 font-semibold text-white">
-                      {t?.name ?? "Team"} ({t?.shortCode ?? ""})
-                    </td>
-                    <td className="px-4 py-3 text-right text-slate-300">{row.played}</td>
-                    <td className="px-4 py-3 text-right text-slate-300">{row.won}</td>
-                    <td className="px-4 py-3 text-right text-slate-300">{row.lost}</td>
-                    <td className="px-4 py-3 text-right text-slate-300">{row.tied}</td>
-                    <td className="px-4 py-3 text-right text-slate-300">{row.noResult}</td>
-                    <td className="px-4 py-3 text-right font-mono text-slate-200">
-                      {Number(row.netRunRate) >= 0 ? `+${row.netRunRate}` : row.netRunRate}
-                    </td>
-                    <td className="px-4 py-3 text-right font-bold text-emerald-300">
-                      {row.points}
+        <section>
+          <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
+            <BarChart2 className="h-4 w-4 text-[#16A34A]" />
+            Points Table &amp; Net Run Rate
+          </h2>
+          <div className="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-white">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-200 bg-[#F8FAFC] text-slate-500">
+                <tr>
+                  <th className="px-4 py-3 font-semibold">Team</th>
+                  <th className="px-4 py-3 text-right font-semibold">P</th>
+                  <th className="px-4 py-3 text-right font-semibold">W</th>
+                  <th className="px-4 py-3 text-right font-semibold">L</th>
+                  <th className="px-4 py-3 text-right font-semibold">T</th>
+                  <th className="px-4 py-3 text-right font-semibold">NR</th>
+                  <th className="px-4 py-3 text-right font-semibold">NRR</th>
+                  <th className="px-4 py-3 text-right font-semibold">Pts</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {standingsRows.map((row) => {
+                  const t = teamMap.get(row.teamId);
+                  return (
+                    <tr key={row.id}>
+                      <td className="px-4 py-3 font-bold text-[#0F172A]">
+                        {t?.name ?? "Team"} ({t?.shortCode ?? ""})
+                      </td>
+                      <td className="px-4 py-3 text-right text-slate-600">{row.played}</td>
+                      <td className="px-4 py-3 text-right text-slate-600">{row.won}</td>
+                      <td className="px-4 py-3 text-right text-slate-600">{row.lost}</td>
+                      <td className="px-4 py-3 text-right text-slate-600">{row.tied}</td>
+                      <td className="px-4 py-3 text-right text-slate-600">{row.noResult}</td>
+                      <td className="px-4 py-3 text-right font-mono text-[#0F172A]">
+                        {Number(row.netRunRate) >= 0 ? `+${row.netRunRate}` : row.netRunRate}
+                      </td>
+                      <td className="px-4 py-3 text-right font-bold text-[#16A34A]">
+                        {row.points}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {standingsRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-4 text-center text-slate-500">
+                      Standings initialize as teams enroll and matches complete.
                     </td>
                   </tr>
-                );
-              })}
-              {standingsRows.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="px-4 py-4 text-center text-slate-500">
-                    Standings initialize as teams enroll and matches complete.
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <footer className="mt-10 flex items-center gap-2 text-xs text-slate-500">
-        <Shield className="h-3.5 w-3.5" />
-        All mutations enforce Better Auth + tournament/team/match scoped RBAC server-side.
-      </footer>
-    </main>
+                ) : null}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </AdminShell>
   );
 }

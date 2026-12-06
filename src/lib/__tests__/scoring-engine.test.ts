@@ -276,4 +276,45 @@ describe("Phase 5 Deterministic Cricket Scoring Engine", () => {
     expect(table[0]?.netRunRate).toBe("5.1000");
     expect(table[1]?.netRunRate).toBe("-5.1000");
   });
+
+  it("enriches live commentary with shot zone placement and no-ball basis", () => {
+    const state = replayInnings({
+      rules: T20_RULES,
+      maxOvers: 20,
+      targetRuns: null,
+      deliveries: [
+        {
+          sequenceNumber: 1,
+          strikerId: B1,
+          nonStrikerId: B2,
+          bowlerId: BW1,
+          runsBatter: 4,
+          extraType: "noball",
+          runsExtras: 1,
+          isWicket: false,
+          wicketType: "none",
+          shotZone: "Deep Mid-Wicket",
+          noBallReason: "Waist-high full toss",
+        },
+        {
+          sequenceNumber: 2,
+          strikerId: B1,
+          nonStrikerId: B2,
+          bowlerId: BW1,
+          runsBatter: 6,
+          extraType: "none",
+          runsExtras: 0,
+          isWicket: false,
+          wicketType: "none",
+          shotZone: "Long-On",
+        },
+      ],
+    });
+
+    expect(state.deliveriesMeta[0]?.commentaryText).toContain("Waist-high full toss");
+    expect(state.deliveriesMeta[0]?.commentaryText).toContain("Deep Mid-Wicket");
+    expect(state.deliveriesMeta[0]?.commentaryText).toContain("FOUR");
+    expect(state.deliveriesMeta[1]?.commentaryText).toContain("Long-On");
+    expect(state.deliveriesMeta[1]?.commentaryText).toContain("SIX");
+  });
 });

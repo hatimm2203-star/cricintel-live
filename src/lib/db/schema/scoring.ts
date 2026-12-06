@@ -112,6 +112,7 @@ export const deliveries = pgTable(
     pitchX: numeric("pitch_x", { precision: 5, scale: 2 }),
     pitchY: numeric("pitch_y", { precision: 5, scale: 2 }),
     shotZone: text("shot_zone"),
+    noBallReason: text("no_ball_reason"),
     idempotencyKey: text("idempotency_key").notNull(),
     clientRecordedAt: timestamp("client_recorded_at", { withTimezone: true }),
     recordedBy: text("recorded_by").references(() => users.id, { onDelete: "set null" }),

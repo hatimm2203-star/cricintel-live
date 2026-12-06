@@ -13,6 +13,27 @@ export type WicketType =
   | "obstructing_field"
   | "timed_out";
 
+export const SHOT_ZONES = [
+  "Third Man",
+  "Point",
+  "Covers",
+  "Long-Off",
+  "Straight",
+  "Long-On",
+  "Deep Mid-Wicket",
+  "Square Leg",
+  "Fine Leg",
+  "Defended / No Shot",
+] as const;
+
+export const NO_BALL_REASONS = [
+  "Front-foot overstep",
+  "Waist-high full toss",
+  "Short / bouncer height",
+  "Fielding restriction violation",
+  "Dangerous / illegal action",
+] as const;
+
 export interface CricketRulesConfig {
   oversPerInnings: number;
   maxOversPerBowler: number;
@@ -41,6 +62,7 @@ export interface DeliveryInput {
   pitchX?: number | null;
   pitchY?: number | null;
   shotZone?: string | null;
+  noBallReason?: string | null;
 }
 
 export interface BattingCardEntry {
@@ -256,6 +278,11 @@ function buildCommentaryText(
   totalRunsOnBall: number,
 ): { text: string; isHighlight: boolean } {
   const parts: string[] = [`${overLabel}:`];
+  const zonePhrase =
+    input.shotZone && input.shotZone !== "Defended / No Shot"
+      ? ` through ${input.shotZone}`
+      : "";
+  const nbBasis = input.noBallReason ? ` (${input.noBallReason})` : "";
 
   if (input.extraType === "wide") {
     parts.push(
@@ -266,25 +293,33 @@ function buildCommentaryText(
   } else if (input.extraType === "noball") {
     parts.push(
       input.runsBatter >= 6
-        ? `No-ball and hammered for SIX (${totalRunsOnBall} runs)! Free hit next.`
+        ? `No-ball${nbBasis} and hammered${zonePhrase} for SIX (${totalRunsOnBall} runs)! Free hit next.`
         : input.runsBatter >= 4
-          ? `No-ball and cracked for FOUR (${totalRunsOnBall} runs)! Free hit next.`
-          : `No-ball (${totalRunsOnBall} total runs). Free hit next.`,
+          ? `No-ball${nbBasis} and cracked${zonePhrase} for FOUR (${totalRunsOnBall} runs)! Free hit next.`
+          : input.runsBatter > 0
+            ? `No-ball${nbBasis}${zonePhrase} for ${totalRunsOnBall} total runs. Free hit next.`
+            : `No-ball${nbBasis} (${totalRunsOnBall} total runs). Free hit next.`,
     );
   } else if (input.extraType === "bye") {
-    parts.push(`${input.runsExtras} bye(s).`);
+    parts.push(`${input.runsExtras} bye(s)${zonePhrase}.`);
   } else if (input.extraType === "legbye") {
-    parts.push(`${input.runsExtras} leg bye(s).`);
+    parts.push(`${input.runsExtras} leg bye(s)${zonePhrase}.`);
   } else if (input.extraType === "penalty") {
     parts.push(`${input.runsExtras} penalty runs awarded.`);
   } else if (input.runsBatter === 6) {
-    parts.push("SIX! Launched clean over the boundary.");
+    parts.push(`SIX! Launched clean${zonePhrase || " over the boundary"}.`);
   } else if (input.runsBatter === 4) {
-    parts.push("FOUR! Timed cleanly to the rope.");
+    parts.push(`FOUR! Timed cleanly${zonePhrase || " to the rope"}.`);
   } else if (input.runsBatter === 0 && !input.isWicket) {
-    parts.push("Dot ball, tight line and length.");
+    parts.push(
+      input.shotZone && input.shotZone !== "Defended / No Shot"
+        ? `Dot ball pushed toward ${input.shotZone}, no run.`
+        : "Dot ball, tight line and length.",
+    );
   } else if (!input.isWicket) {
-    parts.push(`${input.runsBatter} run${input.runsBatter === 1 ? "" : "s"} scored.`);
+    parts.push(
+      `${input.runsBatter} run${input.runsBatter === 1 ? "" : "s"} scored${zonePhrase}.`,
+    );
   }
 
   if (input.isWicket) {

@@ -17,6 +17,8 @@ export interface QueuedDeliveryItem {
   dismissedPlayerId: string | null;
   fielderId: string | null;
   nextBatterId: string | null;
+  shotZone?: string | null;
+  noBallReason?: string | null;
   clientRecordedAt: string;
 }
 

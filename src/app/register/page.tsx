@@ -12,14 +12,14 @@ export default async function RegisterPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-12">
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/80 p-8 shadow-xl">
-        <Link href="/" className="text-xs font-medium text-emerald-400 hover:text-emerald-300">
-          ← CricIntel Live
+    <main className="flex min-h-screen items-center justify-center bg-[#F8FAFC] px-6 py-12">
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
+        <Link href="/" className="text-xs font-semibold text-[#2563EB] hover:underline">
+          ← CricIntel Admin
         </Link>
-        <h1 className="mt-3 text-2xl font-bold text-white">Create account</h1>
-        <p className="mt-1 text-xs text-slate-400">
-          Accounts start with Viewer access; Tournament & Platform admins grant official roles.
+        <h1 className="mt-3 text-2xl font-bold text-[#0F172A]">Create Operator Account</h1>
+        <p className="mt-1 text-xs text-slate-600">
+          Register an authorized tournament staff or scorer account.
         </p>
         <div className="mt-6">
           <RegisterForm />

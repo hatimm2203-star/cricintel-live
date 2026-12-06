@@ -22,6 +22,7 @@ import { GET as notificationsGet, PATCH as notificationsPatch } from "../../app/
 import { GET as backupsGet } from "../../app/api/admin/backups/route";
 import { GET as auditGet } from "../../app/api/admin/audit/route";
 import { GET as adminUsersGet, PATCH as adminUsersPatch } from "../../app/api/admin/users/route";
+import { PATCH as broadcastPatch } from "../../app/api/matches/[matchId]/broadcast/route";
 
 const hasDatabase = Boolean(
   process.env.DATABASE_URL?.trim() && process.env.BETTER_AUTH_SECRET?.trim(),
@@ -227,6 +228,40 @@ describe.skipIf(!hasDatabase)("Phase 8 Standings, AI Insights, Notifications & B
       preferences: { wicketAlerts: boolean };
     };
     expect(notifJson.preferences.wicketAlerts).toBe(false);
+
+    // 5b. YouTube Live Broadcast metadata RBAC & persistence
+    const denyBroadcast = await broadcastPatch(
+      new Request(`http://localhost:3000/api/matches/${matchId}/broadcast`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", cookie: viewerCookie },
+        body: JSON.stringify({
+          youtubeLiveUrl: "https://www.youtube.com/watch?v=test123",
+          youtubeBroadcastStatus: "live",
+        }),
+      }),
+      { params: Promise.resolve({ matchId }) },
+    );
+    expect(denyBroadcast.status).toBe(403);
+
+    const allowBroadcast = await broadcastPatch(
+      new Request(`http://localhost:3000/api/matches/${matchId}/broadcast`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", cookie: adminCookie },
+        body: JSON.stringify({
+          youtubeLiveUrl: "https://www.youtube.com/watch?v=test123",
+          youtubeBroadcastStatus: "live",
+        }),
+      }),
+      { params: Promise.resolve({ matchId }) },
+    );
+    expect(allowBroadcast.status).toBe(200);
+    const broadcastJson = (await allowBroadcast.json()) as {
+      match: { youtubeLiveUrl: string | null; youtubeBroadcastStatus: string };
+    };
+    expect(broadcastJson.match.youtubeLiveUrl).toBe(
+      "https://www.youtube.com/watch?v=test123",
+    );
+    expect(broadcastJson.match.youtubeBroadcastStatus).toBe("live");
 
     // 6. /api/admin/users requires global super_admin / global role.assign
     const denyUsersGet = await adminUsersGet(

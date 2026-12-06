@@ -46,6 +46,8 @@ export const matches = pgTable(
     currentInningsNumber: integer("current_innings_number").default(1).notNull(),
     playingXiLocked: boolean("playing_xi_locked").default(false).notNull(),
     lockVersion: integer("lock_version").default(0).notNull(),
+    youtubeLiveUrl: text("youtube_live_url"),
+    youtubeBroadcastStatus: text("youtube_broadcast_status").default("scheduled").notNull(),
     finalizedBy: text("finalized_by").references(() => users.id, { onDelete: "set null" }),
     finalizedAt: timestamp("finalized_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

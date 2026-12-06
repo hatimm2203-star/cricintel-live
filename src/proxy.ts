@@ -17,10 +17,14 @@ export function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     "/dashboard/:path*",
+    "/tournaments/:path*",
+    "/teams/:path*",
+    "/matches/:path*",
+    "/scorer/:path*",
+    "/ai/:path*",
+    "/statistics/:path*",
     "/admin",
     "/admin/:path*",
-    "/scorer/:path*",
-    "/tournaments/manage/:path*",
     "/settings/:path*",
   ],
 };
