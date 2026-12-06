@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { headers } from "next/headers";
 import { NextRequest } from "next/server";
 import { getSessionCookie } from "better-auth/cookies";
@@ -92,34 +93,20 @@ export function isSimpleTournamentMode(): boolean {
   return process.env.SIMPLE_TOURNAMENT_MODE?.trim().toLowerCase() === "true";
 }
 
-export async function loadActiveAssignmentsForUser(
-  userId: string,
-  userEmail?: string | null,
-): Promise<ScopedRoleAssignment[]> {
-  const db = getDb();
-  const rows = await db
-    .select({
-      id: userRoleAssignments.id,
-      role: userRoleAssignments.role,
-      scopeType: userRoleAssignments.scopeType,
-      scopeId: userRoleAssignments.scopeId,
-      expiresAt: userRoleAssignments.expiresAt,
-    })
-    .from(userRoleAssignments)
-    .where(eq(userRoleAssignments.userId, userId));
+type RawRoleAssignmentRow = {
+  id: string;
+  role: AppRole;
+  scopeType: RoleScopeType;
+  scopeId: string | null;
+  expiresAt: Date | null;
+};
 
-  let resolvedEmail = userEmail;
-  if (resolvedEmail === undefined) {
-    const [userRow] = await db
-      .select({ email: users.email })
-      .from(users)
-      .where(eq(users.id, userId))
-      .limit(1);
-    resolvedEmail = userRow?.email ?? null;
-  }
-
+function normalizeActiveAssignments(
+  rows: RawRoleAssignmentRow[],
+  resolvedEmail: string | null | undefined,
+): ScopedRoleAssignment[] {
   const now = new Date();
-  const active = rows.filter((row) => isAssignmentActive(row, now));
+  const active: ScopedRoleAssignment[] = rows.filter((row) => isAssignmentActive(row, now));
 
   if (
     isSuperAdminEmail(resolvedEmail) &&
@@ -171,10 +158,38 @@ export async function loadActiveAssignmentsForUser(
   return active;
 }
 
-export async function getServerSessionContext(
-  requestHeaders?: Headers,
+export async function loadActiveAssignmentsForUser(
+  userId: string,
+  userEmail?: string | null,
+): Promise<ScopedRoleAssignment[]> {
+  const db = getDb();
+  const rows = await db
+    .select({
+      id: userRoleAssignments.id,
+      role: userRoleAssignments.role,
+      scopeType: userRoleAssignments.scopeType,
+      scopeId: userRoleAssignments.scopeId,
+      expiresAt: userRoleAssignments.expiresAt,
+    })
+    .from(userRoleAssignments)
+    .where(eq(userRoleAssignments.userId, userId));
+
+  let resolvedEmail = userEmail;
+  if (resolvedEmail === undefined) {
+    const [userRow] = await db
+      .select({ email: users.email })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    resolvedEmail = userRow?.email ?? null;
+  }
+
+  return normalizeActiveAssignments(rows, resolvedEmail);
+}
+
+async function resolveSessionContextFromHeaders(
+  hdrs: Headers,
 ): Promise<SessionContext | null> {
-  const hdrs = requestHeaders ?? (await headers());
   // Fast cookie pre-check avoids waking Neon compute for anonymous requests
   if (!getSessionCookie(new NextRequest("http://localhost", { headers: hdrs }))) {
     return null;
@@ -187,24 +202,36 @@ export async function getServerSessionContext(
 
   const db = getDb();
   const now = new Date();
-  const [activeSessionUser] = await db
-    .select({
-      id: users.id,
-      name: users.name,
-      email: users.email,
-      image: users.image,
-      isActive: users.isActive,
-    })
-    .from(sessions)
-    .innerJoin(users, eq(sessions.userId, users.id))
-    .where(
-      and(
-        eq(sessions.id, sessionData.session.id),
-        eq(users.id, sessionData.user.id),
-        gt(sessions.expiresAt, now),
-      ),
-    )
-    .limit(1);
+  const [[activeSessionUser], roleRows] = await Promise.all([
+    db
+      .select({
+        id: users.id,
+        name: users.name,
+        email: users.email,
+        image: users.image,
+        isActive: users.isActive,
+      })
+      .from(sessions)
+      .innerJoin(users, eq(sessions.userId, users.id))
+      .where(
+        and(
+          eq(sessions.id, sessionData.session.id),
+          eq(users.id, sessionData.user.id),
+          gt(sessions.expiresAt, now),
+        ),
+      )
+      .limit(1),
+    db
+      .select({
+        id: userRoleAssignments.id,
+        role: userRoleAssignments.role,
+        scopeType: userRoleAssignments.scopeType,
+        scopeId: userRoleAssignments.scopeId,
+        expiresAt: userRoleAssignments.expiresAt,
+      })
+      .from(userRoleAssignments)
+      .where(eq(userRoleAssignments.userId, sessionData.user.id)),
+  ]);
 
   const isRootSuperAdmin = isSuperAdminEmail(activeSessionUser?.email);
   if (!activeSessionUser || (!activeSessionUser.isActive && !isRootSuperAdmin)) {
@@ -214,11 +241,22 @@ export async function getServerSessionContext(
   const normalizedUser = isRootSuperAdmin
     ? { ...activeSessionUser, isActive: true }
     : activeSessionUser;
-  const assignments = await loadActiveAssignmentsForUser(
-    normalizedUser.id,
-    normalizedUser.email,
-  );
+  const assignments = normalizeActiveAssignments(roleRows, normalizedUser.email);
   return { user: normalizedUser, assignments };
+}
+
+const getCachedDefaultSessionContext = cache(async () => {
+  const hdrs = await headers();
+  return resolveSessionContextFromHeaders(hdrs);
+});
+
+export async function getServerSessionContext(
+  requestHeaders?: Headers,
+): Promise<SessionContext | null> {
+  if (!requestHeaders) {
+    return getCachedDefaultSessionContext();
+  }
+  return resolveSessionContextFromHeaders(requestHeaders);
 }
 
 export async function requireAuthSession(

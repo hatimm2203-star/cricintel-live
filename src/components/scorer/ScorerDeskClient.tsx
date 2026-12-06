@@ -533,16 +533,19 @@ export function ScorerDeskClient({
       clientRecordedAt: new Date().toISOString(),
     };
 
-    await outbox.enqueueDelivery(item);
-    const nextPending = await outbox.listPendingDeliveries(matchId);
-    setPendingQueue(nextPending);
+    // Optimistically update UI synchronously so live scoring responds on the exact click frame
+    setPendingQueue((prev) => [...prev, item]);
     setExtraType("none");
     setShowWicketDrawer(false);
     setNextBatterId("");
     setNextBowlerId("");
 
+    await outbox.enqueueDelivery(item);
+    const nextPending = await outbox.listPendingDeliveries(matchId);
+    setPendingQueue(nextPending);
+
     if (effectiveOnline && !conflict) {
-      await syncQueueNow(true);
+      void syncQueueNow(true);
     } else {
       setStatusMessage(
         `Queued ball #${item.expectedSequenceNumber} offline (${nextPending.length} pending sync).`,
@@ -552,36 +555,66 @@ export function ScorerDeskClient({
 
   async function handleSwapStrike() {
     if (!activeInnings) return;
-    const res = await fetch(`/api/matches/${matchId}/state`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "set_crease",
-        inningsId: activeInnings.id,
-        swapStrike: true,
-      }),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { snapshot: MatchScorecardSnapshot };
-      setServerSnapshot(data.snapshot);
+    const prevSnapshot = serverSnapshot;
+    const swappedStriker = activeInnings.nonStrikerId;
+    const swappedNonStriker = activeInnings.strikerId;
+    setServerSnapshot((prev) => ({
+      ...prev,
+      innings: prev.innings.map((inn) =>
+        inn.id === activeInnings.id
+          ? { ...inn, strikerId: swappedStriker, nonStrikerId: swappedNonStriker }
+          : inn,
+      ),
+    }));
+    try {
+      const res = await fetch(`/api/matches/${matchId}/state`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "set_crease",
+          inningsId: activeInnings.id,
+          swapStrike: true,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { snapshot: MatchScorecardSnapshot };
+        setServerSnapshot(data.snapshot);
+      } else {
+        setServerSnapshot(prevSnapshot);
+      }
+    } catch {
+      setServerSnapshot(prevSnapshot);
     }
   }
 
   async function handleAssignBowler(bowlerId: string) {
     setNextBowlerId(bowlerId);
     if (!activeInnings || !effectiveOnline) return;
-    const res = await fetch(`/api/matches/${matchId}/state`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "set_crease",
-        inningsId: activeInnings.id,
-        bowlerId,
-      }),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { snapshot: MatchScorecardSnapshot };
-      setServerSnapshot(data.snapshot);
+    const prevSnapshot = serverSnapshot;
+    setServerSnapshot((prev) => ({
+      ...prev,
+      innings: prev.innings.map((inn) =>
+        inn.id === activeInnings.id ? { ...inn, currentBowlerId: bowlerId } : inn,
+      ),
+    }));
+    try {
+      const res = await fetch(`/api/matches/${matchId}/state`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "set_crease",
+          inningsId: activeInnings.id,
+          bowlerId,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { snapshot: MatchScorecardSnapshot };
+        setServerSnapshot(data.snapshot);
+      } else {
+        setServerSnapshot(prevSnapshot);
+      }
+    } catch {
+      setServerSnapshot(prevSnapshot);
     }
   }
 

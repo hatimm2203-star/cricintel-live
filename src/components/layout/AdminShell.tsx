@@ -1,96 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import {
-  BarChart3,
-  CalendarDays,
-  LayoutDashboard,
-  Radio,
-  Shield,
-  Sparkles,
-  Trophy,
-  Users,
-} from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Loader2 } from "lucide-react";
 import { SignOutButton } from "@/components/auth/SignOutButton";
+import { ADMIN_NAV_ITEMS, type AdminNavSection } from "./admin-nav";
 
-export interface AdminNavSection {
-  key:
-    | "dashboard"
-    | "tournament"
-    | "teams"
-    | "matches"
-    | "live-control"
-    | "ai-assistant"
-    | "statistics"
-    | "administration";
-  label: string;
-  href: string;
-}
-
-const ADMIN_NAV_ITEMS: Array<
-  AdminNavSection & {
-    icon: typeof LayoutDashboard;
-    matchesPath: (pathname: string) => boolean;
-  }
-> = [
-  {
-    key: "dashboard",
-    label: "Dashboard",
-    href: "/dashboard",
-    icon: LayoutDashboard,
-    matchesPath: (p) => p === "/" || p.startsWith("/dashboard"),
-  },
-  {
-    key: "tournament",
-    label: "Tournament",
-    href: "/tournaments/manage",
-    icon: Trophy,
-    matchesPath: (p) => p.startsWith("/tournaments"),
-  },
-  {
-    key: "teams",
-    label: "Teams & Players",
-    href: "/teams",
-    icon: Users,
-    matchesPath: (p) => p.startsWith("/teams"),
-  },
-  {
-    key: "matches",
-    label: "Matches",
-    href: "/matches",
-    icon: CalendarDays,
-    matchesPath: (p) => p.startsWith("/matches"),
-  },
-  {
-    key: "live-control",
-    label: "Live Control",
-    href: "/scorer",
-    icon: Radio,
-    matchesPath: (p) => p.startsWith("/scorer"),
-  },
-  {
-    key: "ai-assistant",
-    label: "AI Assistant",
-    href: "/ai",
-    icon: Sparkles,
-    matchesPath: (p) => p.startsWith("/ai"),
-  },
-  {
-    key: "statistics",
-    label: "Statistics",
-    href: "/statistics",
-    icon: BarChart3,
-    matchesPath: (p) => p.startsWith("/statistics"),
-  },
-  {
-    key: "administration",
-    label: "Administration",
-    href: "/admin",
-    icon: Shield,
-    matchesPath: (p) => p.startsWith("/admin"),
-  },
-];
+export type { AdminNavSection };
 
 export function AdminShell({
   user,
@@ -112,6 +29,12 @@ export function AdminShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname() ?? "/dashboard";
+  const router = useRouter();
+  const [pendingNav, setPendingNav] = useState<{ href: string; fromPathname: string } | null>(
+    null,
+  );
+  const pendingHref =
+    pendingNav && pendingNav.fromPathname === pathname ? pendingNav.href : null;
 
   return (
     <div className="min-h-screen bg-[#F1F5F9] text-[#0F172A]">
@@ -143,15 +66,24 @@ export function AdminShell({
           >
             {ADMIN_NAV_ITEMS.map((item, idx) => {
               const Icon = item.icon;
-              const isActive = activeKey
+              const isRouteActive = activeKey
                 ? activeKey === item.key
                 : item.matchesPath(pathname);
+              const isPending = pendingHref === item.href;
+              const isHighlighted = pendingHref ? isPending : isRouteActive;
               return (
                 <Link
                   key={item.key}
                   href={item.href}
+                  prefetch={true}
+                  onMouseEnter={() => router.prefetch(item.href)}
+                  onClick={() => {
+                    if (!isRouteActive) {
+                      setPendingNav({ href: item.href, fromPathname: pathname });
+                    }
+                  }}
                   className={`flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2 text-xs transition ${
-                    isActive
+                    isHighlighted
                       ? "bg-[#DBEAFE] font-semibold text-[#2563EB]"
                       : "font-medium text-[#0F172A] hover:bg-slate-200/60"
                   }`}
@@ -160,6 +92,9 @@ export function AdminShell({
                   <span>
                     {idx + 1}. {item.label}
                   </span>
+                  {isPending ? (
+                    <Loader2 className="ml-auto h-3.5 w-3.5 shrink-0 animate-spin text-[#2563EB]" />
+                  ) : null}
                 </Link>
               );
             })}
@@ -192,6 +127,7 @@ export function AdminShell({
 
         {/* Main Workspace */}
         <div className="flex min-w-0 flex-1 flex-col bg-white">
+          {pendingHref ? <div className="h-0.5 w-full animate-pulse bg-[#2563EB]" /> : null}
           <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-6 py-5">
             <div>
               <h1 className="text-xl font-bold tracking-tight text-[#0F172A]">

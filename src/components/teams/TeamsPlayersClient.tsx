@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   DownloadCloud,
@@ -114,28 +114,42 @@ export function TeamsPlayersClient({
   const [csvTeamId, setCsvTeamId] = useState(initialTeams[0]?.id ?? "");
   const [jsonText, setJsonText] = useState("");
 
-  const teamMap = new Map(teams.map((t) => [t.id, t]));
+  const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
 
-  const filteredPlayers = players.filter((p) => {
-    if (teamFilter !== "all") {
-      if (teamFilter === "unassigned" && p.teamId) return false;
-      if (teamFilter !== "unassigned" && p.teamId !== teamFilter) return false;
+  const teamCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const p of players) {
+      if (p.teamId) {
+        counts.set(p.teamId, (counts.get(p.teamId) ?? 0) + 1);
+      }
     }
-    const q = search.trim().toLowerCase();
-    if (!q) return true;
-    const tNameLower = p.teamId ? (teamMap.get(p.teamId)?.name.toLowerCase() ?? "") : "";
-    return (
-      p.fullName.toLowerCase().includes(q) ||
-      (ROLE_LABELS[p.playingRole] ?? p.playingRole).toLowerCase().includes(q) ||
-      tNameLower.includes(q)
-    );
-  });
+    return counts;
+  }, [players]);
 
-  const filteredTeams = teams.filter((t) => {
+  const filteredPlayers = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return true;
-    return t.name.toLowerCase().includes(q) || t.shortCode.toLowerCase().includes(q);
-  });
+    return players.filter((p) => {
+      if (teamFilter !== "all") {
+        if (teamFilter === "unassigned" && p.teamId) return false;
+        if (teamFilter !== "unassigned" && p.teamId !== teamFilter) return false;
+      }
+      if (!q) return true;
+      const tNameLower = p.teamId ? (teamMap.get(p.teamId)?.name.toLowerCase() ?? "") : "";
+      return (
+        p.fullName.toLowerCase().includes(q) ||
+        (ROLE_LABELS[p.playingRole] ?? p.playingRole).toLowerCase().includes(q) ||
+        tNameLower.includes(q)
+      );
+    });
+  }, [players, search, teamFilter, teamMap]);
+
+  const filteredTeams = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return teams;
+    return teams.filter(
+      (t) => t.name.toLowerCase().includes(q) || t.shortCode.toLowerCase().includes(q),
+    );
+  }, [search, teams]);
 
   function resetPlayerStatsForm(stats?: CareerStats | null) {
     setPMatches(statStr(stats, "matches"));
@@ -327,16 +341,24 @@ export function TeamsPlayersClient({
     if (!window.confirm(`Remove ${p.fullName}?`)) return;
     setError(null);
     setNotice(null);
-    const res = await fetch(`/api/players?id=${encodeURIComponent(p.id)}`, {
-      method: "DELETE",
-    });
-    const data = (await res.json()) as { error?: string };
-    if (!res.ok) {
-      setError(data.error ?? "Could not delete player");
-      return;
-    }
+    const snapshot = players;
     setPlayers((prev) => prev.filter((row) => row.id !== p.id));
     setNotice(`Removed ${p.fullName}`);
+    try {
+      const res = await fetch(`/api/players?id=${encodeURIComponent(p.id)}`, {
+        method: "DELETE",
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setPlayers(snapshot);
+        setNotice(null);
+        setError(data.error ?? "Could not delete player");
+      }
+    } catch {
+      setPlayers(snapshot);
+      setNotice(null);
+      setError("Network error deleting player");
+    }
   }
 
   async function handleSaveTeam(e: React.FormEvent) {
@@ -417,18 +439,32 @@ export function TeamsPlayersClient({
     if (!window.confirm(`Delete team ${t.name}?`)) return;
     setError(null);
     setNotice(null);
-    const res = await fetch(`/api/teams?id=${encodeURIComponent(t.id)}`, {
-      method: "DELETE",
-    });
-    const data = (await res.json()) as { error?: string };
-    if (!res.ok) {
-      setError(data.error ?? "Could not delete team");
-      return;
-    }
+    const prevTeams = teams;
+    const prevPlayers = players;
+    const prevFilter = teamFilter;
     setTeams((prev) => prev.filter((row) => row.id !== t.id));
     setPlayers((prev) => prev.map((p) => (p.teamId === t.id ? { ...p, teamId: null } : p)));
     if (teamFilter === t.id) setTeamFilter("all");
     setNotice(`Removed team ${t.name}`);
+    try {
+      const res = await fetch(`/api/teams?id=${encodeURIComponent(t.id)}`, {
+        method: "DELETE",
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setTeams(prevTeams);
+        setPlayers(prevPlayers);
+        setTeamFilter(prevFilter);
+        setNotice(null);
+        setError(data.error ?? "Could not delete team");
+      }
+    } catch {
+      setTeams(prevTeams);
+      setPlayers(prevPlayers);
+      setTeamFilter(prevFilter);
+      setNotice(null);
+      setError("Network error deleting team");
+    }
   }
 
   async function handleAuctionImport(e: React.FormEvent) {
@@ -469,11 +505,27 @@ export function TeamsPlayersClient({
       const data = (await res.json()) as {
         teamsImported?: number;
         playersImported?: number;
+        teams?: TeamRow[];
+        players?: PlayerRow[];
         error?: string;
       };
       if (!res.ok) {
         setError(data.error ?? "Import failed");
         return;
+      }
+      if (Array.isArray(data.teams) && Array.isArray(data.players)) {
+        if (replaceExisting) {
+          setTeams(data.teams);
+          setPlayers(data.players);
+          setTeamFilter("all");
+        } else {
+          setTeams((prev) => {
+            const byId = new Map(prev.map((t) => [t.id, t]));
+            for (const t of data.teams!) byId.set(t.id, t);
+            return Array.from(byId.values());
+          });
+          setPlayers((prev) => [...data.players!, ...prev]);
+        }
       }
       setImportOpen(false);
       setCsvText("");
@@ -482,7 +534,6 @@ export function TeamsPlayersClient({
         `Imported ${data.teamsImported ?? 0} team(s) and ${data.playersImported ?? 0} player(s) from auction data.`,
       );
       router.refresh();
-      window.location.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Invalid import format");
     } finally {
@@ -595,7 +646,7 @@ export function TeamsPlayersClient({
               All ({players.length})
             </button>
             {teams.map((t) => {
-              const cnt = players.filter((p) => p.teamId === t.id).length;
+              const cnt = teamCounts.get(t.id) ?? 0;
               return (
                 <button
                   key={t.id}
@@ -662,6 +713,11 @@ export function TeamsPlayersClient({
                             <img
                               src={p.photoUrl}
                               alt={p.fullName}
+                              loading="lazy"
+                              decoding="async"
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).style.display = "none";
+                              }}
                               className="h-9 w-9 shrink-0 rounded-full border border-slate-200 object-cover"
                             />
                           ) : (

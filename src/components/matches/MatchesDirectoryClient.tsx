@@ -52,56 +52,62 @@ export function MatchesDirectoryClient({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [scheduling, setScheduling] = useState(false);
 
   async function handleSchedule(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedTid) return;
+    if (!selectedTid || scheduling) return;
+    setScheduling(true);
     setError(null);
     setNotice(null);
-    const res = await fetch(`/api/tournaments/${selectedTid}/matches`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        homeTeamId,
-        awayTeamId,
-        matchNumber: Number(matchNumber),
-        venue,
-        scheduledStart: new Date().toISOString(),
-      }),
-    });
-    const data = (await res.json()) as {
-      match?: { id: string; matchNumber: number; status: string; venue: string; stageLabel: string };
-      error?: string;
-    };
-    if (!res.ok || !data.match) {
-      setError(data.error ?? "Failed to schedule fixture");
-      return;
-    }
+    try {
+      const res = await fetch(`/api/tournaments/${selectedTid}/matches`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          homeTeamId,
+          awayTeamId,
+          matchNumber: Number(matchNumber),
+          venue,
+          scheduledStart: new Date().toISOString(),
+        }),
+      });
+      const data = (await res.json()) as {
+        match?: { id: string; matchNumber: number; status: string; venue: string; stageLabel: string };
+        error?: string;
+      };
+      if (!res.ok || !data.match) {
+        setError(data.error ?? "Failed to schedule fixture");
+        return;
+      }
 
-    const homeCode = teams.find((t) => t.id === homeTeamId)?.shortCode ?? "HOME";
-    const awayCode = teams.find((t) => t.id === awayTeamId)?.shortCode ?? "AWAY";
-    const tournamentName = tournaments.find((t) => t.id === selectedTid)?.name ?? "Tournament";
-    const newRow: MatchDirectoryItem = {
-      id: data.match.id,
-      tournamentId: selectedTid,
-      tournamentName,
-      matchNumber: data.match.matchNumber,
-      stageLabel: data.match.stageLabel,
-      venue: data.match.venue,
-      status: data.match.status,
-      homeCode,
-      awayCode,
-      youtubeLiveUrl: null,
-      youtubeBroadcastStatus: "scheduled",
-      scheduledStart: new Date().toISOString(),
-    };
-    setMatchList((prev) => [newRow, ...prev]);
-    setYtEdits((prev) => ({
-      ...prev,
-      [newRow.id]: { url: "", status: "scheduled" },
-    }));
-    setMatchNumber((n) => n + 1);
-    setNotice(`Scheduled Match #${data.match.matchNumber}`);
+      const homeCode = teams.find((t) => t.id === homeTeamId)?.shortCode ?? "HOME";
+      const awayCode = teams.find((t) => t.id === awayTeamId)?.shortCode ?? "AWAY";
+      const tournamentName = tournaments.find((t) => t.id === selectedTid)?.name ?? "Tournament";
+      const newRow: MatchDirectoryItem = {
+        id: data.match.id,
+        tournamentId: selectedTid,
+        tournamentName,
+        matchNumber: data.match.matchNumber,
+        stageLabel: data.match.stageLabel,
+        venue: data.match.venue,
+        status: data.match.status,
+        homeCode,
+        awayCode,
+        youtubeLiveUrl: null,
+        youtubeBroadcastStatus: "scheduled",
+        scheduledStart: new Date().toISOString(),
+      };
+      setMatchList((prev) => [newRow, ...prev]);
+      setYtEdits((prev) => ({
+        ...prev,
+        [newRow.id]: { url: "", status: "scheduled" },
+      }));
+      setMatchNumber((n) => n + 1);
+      setNotice(`Scheduled Match #${data.match.matchNumber}`);
+    } finally {
+      setScheduling(false);
+    }
   }
 
   async function saveBroadcast(matchId: string) {
@@ -217,9 +223,10 @@ export function MatchesDirectoryClient({
             />
             <button
               type="submit"
-              className="flex-1 rounded-lg bg-[#2563EB] px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+              disabled={scheduling}
+              className="flex-1 rounded-lg bg-[#2563EB] px-3 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
             >
-              Schedule
+              {scheduling ? "Scheduling..." : "Schedule"}
             </button>
           </div>
         </div>

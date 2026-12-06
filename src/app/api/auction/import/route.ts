@@ -286,7 +286,13 @@ export async function POST(request: Request) {
       );
 
       // 2. Batch upsert teams
-      const teamRows: Array<{ id: string; shortCode: string }> = [];
+      const teamRows: Array<{
+        id: string;
+        name: string;
+        shortCode: string;
+        primaryColor: string;
+        logoUrl: string | null;
+      }> = [];
       for (const teamInput of sourceTeams) {
         const logoAssetId = logoAssetByCode.get(teamInput.shortCode) ?? null;
         const [teamRow] = await tx
@@ -306,8 +312,13 @@ export async function POST(request: Request) {
               ...(logoAssetId ? { logoAssetId } : {}),
             },
           })
-          .returning({ id: teams.id, shortCode: teams.shortCode });
-        teamRows.push(teamRow);
+          .returning({
+            id: teams.id,
+            name: teams.name,
+            shortCode: teams.shortCode,
+            primaryColor: teams.primaryColor,
+          });
+        teamRows.push({ ...teamRow, logoUrl: teamInput.logoUrl ?? null });
       }
       const teamIdByCode = new Map(teamRows.map((t) => [t.shortCode, t.id]));
 
@@ -415,6 +426,17 @@ export async function POST(request: Request) {
         tournamentId: targetTournamentId,
         teamsImported: teamRows.length,
         playersImported: insertedPlayers.length,
+        teams: teamRows,
+        players: insertedPlayers.map((row, idx) => ({
+          id: row.id,
+          fullName: flatPlayers[idx]!.name,
+          displayName: flatPlayers[idx]!.name.slice(0, 40),
+          playingRole: flatPlayers[idx]!.playingRole,
+          photoUrl: flatPlayers[idx]!.photoUrl ?? null,
+          teamId: flatPlayers[idx]!.teamId,
+          careerStatsJson: flatPlayers[idx]!.stats ?? null,
+          auctionSoldPrice: flatPlayers[idx]!.soldPrice ?? null,
+        })),
       };
     });
 

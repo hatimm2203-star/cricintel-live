@@ -51,20 +51,6 @@ export default async function AdminDashboardPage() {
   const activeTournament =
     tournamentRows.find((t) => t.status === "active") ?? tournamentRows[0] ?? null;
 
-  const squadCountsRows = activeTournament
-    ? await db
-        .select({
-          teamId: teamSquadMembers.teamId,
-          total: count(),
-        })
-        .from(teamSquadMembers)
-        .where(eq(teamSquadMembers.tournamentId, activeTournament.id))
-        .groupBy(teamSquadMembers.teamId)
-    : [];
-
-  const squadCountByTeam = new Map(squadCountsRows.map((r) => [r.teamId, r.total]));
-  const teamMap = new Map(teamRows.map((t) => [t.id, t]));
-
   const liveOrFeaturedMatch =
     matchRows.find(
       (m) => m.status === "live" || m.status === "toss" || m.status === "innings_break",
@@ -72,12 +58,27 @@ export default async function AdminDashboardPage() {
     matchRows[0] ??
     null;
 
-  const featuredInnings = liveOrFeaturedMatch
-    ? await db
-        .select()
-        .from(innings)
-        .where(inArray(innings.matchId, [liveOrFeaturedMatch.id]))
-    : [];
+  const [squadCountsRows, featuredInnings] = await Promise.all([
+    activeTournament
+      ? db
+          .select({
+            teamId: teamSquadMembers.teamId,
+            total: count(),
+          })
+          .from(teamSquadMembers)
+          .where(eq(teamSquadMembers.tournamentId, activeTournament.id))
+          .groupBy(teamSquadMembers.teamId)
+      : Promise.resolve([]),
+    liveOrFeaturedMatch
+      ? db
+          .select()
+          .from(innings)
+          .where(inArray(innings.matchId, [liveOrFeaturedMatch.id]))
+      : Promise.resolve([]),
+  ]);
+
+  const squadCountByTeam = new Map(squadCountsRows.map((r) => [r.teamId, r.total]));
+  const teamMap = new Map(teamRows.map((t) => [t.id, t]));
 
   return (
     <AdminShell
