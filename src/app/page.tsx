@@ -27,8 +27,11 @@ export default async function HomePage() {
       .limit(5),
   ]);
 
+  const visibleTournaments = tournamentRows.filter(
+    (t) => t.status !== "draft" && t.status !== "archived",
+  );
   const activeTournament =
-    tournamentRows.find((t) => t.status === "active") ?? tournamentRows[0] ?? null;
+    visibleTournaments.find((t) => t.status === "active") ?? visibleTournaments[0] ?? null;
 
   const [fixtureRows, teamRows, standingsRows] = activeTournament
     ? await Promise.all([
