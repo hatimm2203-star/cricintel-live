@@ -102,14 +102,12 @@ export async function POST(request: Request) {
       ) {
         await tx.delete(teamSquadMembers);
         await tx.delete(matches);
-        await tx.delete(standings);
-        await tx.delete(tournamentTeams);
+        await tx.delete(tournaments);
         await tx.delete(players);
         await tx.delete(teams);
-        await tx.delete(tournaments);
       }
 
-      let targetTournamentId = body.mode !== "tcl_auction" ? body.tournamentId : body.tournamentId;
+      let targetTournamentId = body.tournamentId;
 
       if (!targetTournamentId) {
         const [existingTournament] = await tx
@@ -163,7 +161,13 @@ export async function POST(request: Request) {
         const teamByName = new Map(existingTeams.map((t) => [t.name.toLowerCase(), t]));
         const teamByCode = new Map(existingTeams.map((t) => [t.shortCode.toLowerCase(), t]));
 
-        let importedPlayers = 0;
+        const toInsert: Array<{
+          fullName: string;
+          displayName: string;
+          playingRole: "batter" | "bowler" | "all_rounder" | "wicketkeeper_batter";
+          resolvedTeamId: string | null;
+        }> = [];
+
         for (const line of lines) {
           const parts = line.split(",").map((s) => s.trim());
           const name = parts[0];
@@ -177,32 +181,50 @@ export async function POST(request: Request) {
               teamByCode.get(teamHint.toLowerCase())?.id ??
               null;
           }
-
-          const [player] = await tx
-            .insert(players)
-            .values({
-              fullName: name,
-              displayName: name.slice(0, 40),
-              playingRole,
-            })
-            .returning();
-
-          if (targetTournamentId && resolvedTeamId) {
-            await tx
-              .insert(teamSquadMembers)
-              .values({
-                tournamentId: targetTournamentId,
-                teamId: resolvedTeamId,
-                playerId: player.id,
-                squadRole: "player",
-                isActive: true,
-              })
-              .onConflictDoNothing();
-          }
-          importedPlayers += 1;
+          toInsert.push({
+            fullName: name,
+            displayName: name.slice(0, 40),
+            playingRole,
+            resolvedTeamId,
+          });
         }
 
-        return { tournamentId: targetTournamentId, teamsImported: 0, playersImported: importedPlayers };
+        if (toInsert.length > 0) {
+          const insertedPlayers = await tx
+            .insert(players)
+            .values(
+              toInsert.map((p) => ({
+                fullName: p.fullName,
+                displayName: p.displayName,
+                playingRole: p.playingRole,
+              })),
+            )
+            .returning();
+
+          const squadRows = insertedPlayers
+            .map((player, idx) =>
+              targetTournamentId && toInsert[idx]?.resolvedTeamId
+                ? {
+                    tournamentId: targetTournamentId,
+                    teamId: toInsert[idx]!.resolvedTeamId!,
+                    playerId: player.id,
+                    squadRole: "player" as const,
+                    isActive: true,
+                  }
+                : null,
+            )
+            .filter((r): r is NonNullable<typeof r> => Boolean(r));
+
+          if (squadRows.length > 0) {
+            await tx.insert(teamSquadMembers).values(squadRows).onConflictDoNothing();
+          }
+        }
+
+        return {
+          tournamentId: targetTournamentId,
+          teamsImported: 0,
+          playersImported: toInsert.length,
+        };
       }
 
       const sourceTeams =
@@ -235,26 +257,32 @@ export async function POST(request: Request) {
               })),
             }));
 
-      let teamsImported = 0;
-      let playersImported = 0;
+      // 1. Batch insert team logo assets
+      const teamsWithLogos = sourceTeams.filter((t) => Boolean(t.logoUrl));
+      const insertedTeamLogos =
+        teamsWithLogos.length > 0
+          ? await tx
+              .insert(mediaAssets)
+              .values(
+                teamsWithLogos.map((t) => ({
+                  blobUrl: t.logoUrl!,
+                  pathname: `auction/logo-${t.shortCode}`,
+                  contentType: "image/jpeg",
+                  byteSize: 0,
+                  entityType: "team_logo",
+                  uploadedBy: actor.user.id,
+                })),
+              )
+              .returning()
+          : [];
+      const logoAssetByCode = new Map(
+        teamsWithLogos.map((t, idx) => [t.shortCode, insertedTeamLogos[idx]!.id]),
+      );
 
+      // 2. Batch upsert teams
+      const teamRows: Array<{ id: string; shortCode: string }> = [];
       for (const teamInput of sourceTeams) {
-        let logoAssetId: string | null = null;
-        if (teamInput.logoUrl) {
-          const [asset] = await tx
-            .insert(mediaAssets)
-            .values({
-              blobUrl: teamInput.logoUrl,
-              pathname: `auction/logo-${teamInput.shortCode}`,
-              contentType: "image/jpeg",
-              byteSize: 0,
-              entityType: "team_logo",
-              uploadedBy: actor.user.id,
-            })
-            .returning();
-          logoAssetId = asset.id;
-        }
-
+        const logoAssetId = logoAssetByCode.get(teamInput.shortCode) ?? null;
         const [teamRow] = await tx
           .insert(teams)
           .values({
@@ -272,66 +300,94 @@ export async function POST(request: Request) {
               ...(logoAssetId ? { logoAssetId } : {}),
             },
           })
-          .returning();
+          .returning({ id: teams.id, shortCode: teams.shortCode });
+        teamRows.push(teamRow);
+      }
+      const teamIdByCode = new Map(teamRows.map((t) => [t.shortCode, t.id]));
 
-        teamsImported += 1;
-
+      if (teamRows.length > 0) {
         await tx
           .insert(tournamentTeams)
-          .values({
-            tournamentId: targetTournamentId,
-            teamId: teamRow.id,
-          })
+          .values(
+            teamRows.map((t) => ({
+              tournamentId: targetTournamentId,
+              teamId: t.id,
+            })),
+          )
           .onConflictDoNothing();
 
         await tx
           .insert(standings)
-          .values({
-            tournamentId: targetTournamentId,
-            teamId: teamRow.id,
-          })
-          .onConflictDoNothing();
-
-        for (const pInput of teamInput.players) {
-          let photoAssetId: string | null = null;
-          if (pInput.photoUrl) {
-            const [asset] = await tx
-              .insert(mediaAssets)
-              .values({
-                blobUrl: pInput.photoUrl,
-                pathname: `auction/player-${Date.now()}-${playersImported}`,
-                contentType: "image/jpeg",
-                byteSize: 0,
-                entityType: "player_photo",
-                uploadedBy: actor.user.id,
-              })
-              .returning();
-            photoAssetId = asset.id;
-          }
-
-          const [playerRow] = await tx
-            .insert(players)
-            .values({
-              fullName: pInput.name,
-              displayName: pInput.name.slice(0, 40),
-              playingRole: pInput.playingRole,
-              photoAssetId,
-            })
-            .returning();
-
-          await tx
-            .insert(teamSquadMembers)
-            .values({
+          .values(
+            teamRows.map((t) => ({
               tournamentId: targetTournamentId,
-              teamId: teamRow.id,
-              playerId: playerRow.id,
-              squadRole: "player",
-              isActive: true,
-            })
-            .onConflictDoNothing();
+              teamId: t.id,
+            })),
+          )
+          .onConflictDoNothing();
+      }
 
-          playersImported += 1;
-        }
+      // 3. Batch insert player photos + players + squad enrollments
+      const flatPlayers = sourceTeams.flatMap((t) =>
+        t.players.map((p) => ({
+          ...p,
+          teamId: teamIdByCode.get(t.shortCode)!,
+        })),
+      );
+
+      const playersWithPhotos = flatPlayers
+        .map((p, idx) => (p.photoUrl ? { idx, photoUrl: p.photoUrl } : null))
+        .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+      const insertedPhotoAssets =
+        playersWithPhotos.length > 0
+          ? await tx
+              .insert(mediaAssets)
+              .values(
+                playersWithPhotos.map((p) => ({
+                  blobUrl: p.photoUrl,
+                  pathname: `auction/player-${Date.now()}-${p.idx}`,
+                  contentType: "image/jpeg",
+                  byteSize: 0,
+                  entityType: "player_photo",
+                  uploadedBy: actor.user.id,
+                })),
+              )
+              .returning()
+          : [];
+
+      const photoAssetByIndex = new Map(
+        playersWithPhotos.map((p, idx) => [p.idx, insertedPhotoAssets[idx]!.id]),
+      );
+
+      const insertedPlayers =
+        flatPlayers.length > 0
+          ? await tx
+              .insert(players)
+              .values(
+                flatPlayers.map((p, idx) => ({
+                  fullName: p.name,
+                  displayName: p.name.slice(0, 40),
+                  playingRole: p.playingRole,
+                  photoAssetId: photoAssetByIndex.get(idx) ?? null,
+                })),
+              )
+              .returning({ id: players.id })
+          : [];
+
+      if (insertedPlayers.length > 0) {
+        await tx
+          .insert(teamSquadMembers)
+          .values(
+            insertedPlayers.map((row, idx) => ({
+              tournamentId: targetTournamentId,
+              teamId: flatPlayers[idx]!.teamId,
+              playerId: row.id,
+              squadRole: "player" as const,
+              isActive: true,
+            })),
+          )
+          .onConflictDoNothing();
       }
 
       await tx.insert(auditLogs).values({
@@ -339,11 +395,19 @@ export async function POST(request: Request) {
         action: "auction.imported",
         resourceType: "tournament",
         resourceId: targetTournamentId,
-        metadataJson: { mode: body.mode, teamsImported, playersImported },
+        metadataJson: {
+          mode: body.mode,
+          teamsImported: teamRows.length,
+          playersImported: insertedPlayers.length,
+        },
         ipAddress: getClientIp(request),
       });
 
-      return { tournamentId: targetTournamentId, teamsImported, playersImported };
+      return {
+        tournamentId: targetTournamentId,
+        teamsImported: teamRows.length,
+        playersImported: insertedPlayers.length,
+      };
     });
 
     return NextResponse.json({ ok: true, ...result }, { status: 201 });
