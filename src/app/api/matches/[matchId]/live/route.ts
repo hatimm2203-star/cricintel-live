@@ -20,6 +20,8 @@ export async function GET(
 
     const url = new URL(request.url);
     const sinceSeq = Number(url.searchParams.get("sinceSeq") ?? "-1");
+    const sinceRunsParam = url.searchParams.get("sinceRuns");
+    const sinceStatus = url.searchParams.get("sinceStatus");
 
     const db = getDb();
     const snapshot = await buildMatchScorecardSnapshot(db, validMatchId.data);
@@ -29,12 +31,17 @@ export async function GET(
       ) ?? snapshot.innings[snapshot.innings.length - 1];
 
     const currentSeq = activeInn?.lastSequenceNumber ?? 0;
+    const currentRuns = activeInn?.totalRuns ?? 0;
+    const hasChanges =
+      (Number.isFinite(sinceSeq) ? currentSeq !== sinceSeq : true) ||
+      (sinceRunsParam !== null && Number(sinceRunsParam) !== currentRuns) ||
+      (sinceStatus !== null && sinceStatus !== snapshot.match.status);
 
     return NextResponse.json(
       {
         snapshot,
         currentSequenceNumber: currentSeq,
-        hasChanges: Number.isFinite(sinceSeq) ? currentSeq !== sinceSeq : true,
+        hasChanges,
         polledAt: new Date().toISOString(),
       },
       {

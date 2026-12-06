@@ -132,7 +132,9 @@ export function ScorerDeskClient({
   const [savingEdit, setSavingEdit] = useState(false);
   const [liveTransport, setLiveTransport] = useState<"idle" | "ably" | "polling">("idle");
   const [syncPaused, setSyncPaused] = useState(false);
-  const lastSeqRef = useRef<number>(0);
+  const lastSeqRef = useRef<number>(-1);
+  const lastRunsRef = useRef<number>(0);
+  const lastStatusRef = useRef<string>(initialSnapshot.match.status);
   const syncInFlightRef = useRef(false);
   const resyncRequestedRef = useRef(false);
 
@@ -303,8 +305,10 @@ export function ScorerDeskClient({
       serverSnapshot.innings.find(
         (i) => i.inningsNumber === serverSnapshot.match.currentInningsNumber,
       ) ?? serverSnapshot.innings[serverSnapshot.innings.length - 1];
-    lastSeqRef.current = serverActive?.lastSequenceNumber ?? 0;
-  }, [serverSnapshot.innings, serverSnapshot.match.currentInningsNumber]);
+    lastSeqRef.current = serverActive ? serverActive.lastSequenceNumber : -1;
+    lastRunsRef.current = serverActive?.totalRuns ?? 0;
+    lastStatusRef.current = serverSnapshot.match.status;
+  }, [serverSnapshot.innings, serverSnapshot.match.currentInningsNumber, serverSnapshot.match.status]);
 
   useEffect(() => {
     if (!effectiveOnline || pendingQueue.length > 0 || conflict || syncing) {
@@ -320,7 +324,9 @@ export function ScorerDeskClient({
       setLiveTransport("polling");
       pollTimer = window.setInterval(async () => {
         try {
-          const res = await fetch(`/api/matches/${matchId}/live?sinceSeq=${lastSeqRef.current}`);
+          const res = await fetch(
+            `/api/matches/${matchId}/live?sinceSeq=${lastSeqRef.current}&sinceRuns=${lastRunsRef.current}&sinceStatus=${encodeURIComponent(lastStatusRef.current)}`,
+          );
           if (!res.ok) return;
           const data = (await res.json()) as {
             snapshot?: MatchScorecardSnapshot;
@@ -333,7 +339,7 @@ export function ScorerDeskClient({
         } catch {
           // ignore transient background poll errors
         }
-      }, 3500);
+      }, 2500);
     };
 
     const connectRealtime = async () => {

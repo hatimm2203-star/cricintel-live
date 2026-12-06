@@ -9,6 +9,7 @@ import { buildDeterministicMatchInsight } from "@/lib/ai/insights";
 import { formatOvers } from "@/lib/scoring/engine";
 
 const LIVE_MATCH_STATUSES = new Set([
+  "scheduled",
   "toss",
   "live",
   "innings_break",
@@ -33,15 +34,19 @@ export function MatchCenterClient({
 
   const matchId = snapshot.match.id;
   const isMatchActive = LIVE_MATCH_STATUSES.has(snapshot.match.status);
-  const lastSeqRef = useRef<number>(0);
+  const lastSeqRef = useRef<number>(-1);
+  const lastRunsRef = useRef<number>(0);
+  const lastStatusRef = useRef<string>(snapshot.match.status);
 
   useEffect(() => {
     const activeInn =
       snapshot.innings.find(
         (i) => i.inningsNumber === snapshot.match.currentInningsNumber,
       ) ?? snapshot.innings[snapshot.innings.length - 1];
-    lastSeqRef.current = activeInn?.lastSequenceNumber ?? 0;
-  }, [snapshot.innings, snapshot.match.currentInningsNumber]);
+    lastSeqRef.current = activeInn ? activeInn.lastSequenceNumber : -1;
+    lastRunsRef.current = activeInn?.totalRuns ?? 0;
+    lastStatusRef.current = snapshot.match.status;
+  }, [snapshot.innings, snapshot.match.currentInningsNumber, snapshot.match.status]);
 
   useEffect(() => {
     if (!isMatchActive) {
@@ -58,8 +63,10 @@ export function MatchCenterClient({
       pollTimer = window.setInterval(async () => {
         try {
           const seq = lastSeqRef.current;
+          const runs = lastRunsRef.current;
+          const st = encodeURIComponent(lastStatusRef.current);
           const res = await fetch(
-            `/api/matches/${matchId}/live?sinceSeq=${seq}`,
+            `/api/matches/${matchId}/live?sinceSeq=${seq}&sinceRuns=${runs}&sinceStatus=${st}`,
           );
           if (!res.ok) return;
           const data = (await res.json()) as {
@@ -72,7 +79,7 @@ export function MatchCenterClient({
         } catch {
           // ignore transient poll failures
         }
-      }, 3000);
+      }, 2500);
     };
 
     const connectRealtime = async () => {
