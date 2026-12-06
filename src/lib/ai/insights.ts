@@ -82,6 +82,18 @@ export function buildDeterministicMatchInsight(
   let winContext = "Match awaiting first innings momentum.";
   if (snapshot.match.resultSummary) {
     winContext = snapshot.match.resultSummary;
+  } else if (snapshot.match.status === "completed" && snapshot.innings.length === 2) {
+    const first = snapshot.innings[0]!;
+    const second = snapshot.innings[1]!;
+    const firstName = snapshot.teams[first.battingTeamId]?.shortCode ?? "Team 1";
+    const secondName = snapshot.teams[second.battingTeamId]?.shortCode ?? "Team 2";
+    if (second.totalRuns > first.totalRuns) {
+      winContext = `${secondName} chased ${first.totalRuns + 1} (${10 - second.totalWickets} wickets in hand) — Match Completed.`;
+    } else if (first.totalRuns > second.totalRuns) {
+      winContext = `${firstName} defended by ${first.totalRuns - second.totalRuns} run(s) — Match Completed.`;
+    } else {
+      winContext = "Scores level — Match Tied.";
+    }
   } else if (snapshot.innings.length === 2) {
     const chase = snapshot.innings[1]!;
     if (chase.targetRuns) {
