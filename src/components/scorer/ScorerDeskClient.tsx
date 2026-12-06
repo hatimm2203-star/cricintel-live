@@ -1162,7 +1162,10 @@ export function ScorerDeskClient({
 
               {/* Recent Deliveries + Edit Correction */}
               {activeInnings.recentDeliveries.length > 0 ? (
-                <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5">
+                <div
+                  data-testid="recent-balls-panel"
+                  className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5"
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-bold text-[#0F172A]">
                       Recent Balls (Tap to Edit / Correct)
@@ -1188,7 +1191,8 @@ export function ScorerDeskClient({
                             setEditExtraType(d.extraType as ExtraType);
                             setEditRunsExtras(d.runsExtras);
                             setEditIsWicket(d.isWicket);
-                            setEditReason(`Correction for ${d.overNumber}.${d.ballInOver}`);
+                            const ballLabel = `${Math.max(0, d.overNumber - 1)}.${d.ballInOver}`;
+                            setEditReason(`Correction for ${ballLabel}`);
                           }}
                           className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
                             editingDeliveryId === d.id
@@ -1199,7 +1203,7 @@ export function ScorerDeskClient({
                           }`}
                         >
                           <span className="text-[10px] font-medium text-slate-500">
-                            {d.overNumber}.{d.ballInOver}
+                            {Math.max(0, d.overNumber - 1)}.{d.ballInOver}
                           </span>
                           <span>{label}</span>
                           <Pencil className="h-3 w-3 text-slate-400" />
