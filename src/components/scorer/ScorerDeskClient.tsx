@@ -90,8 +90,12 @@ export function ScorerDeskClient({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Toss & Start Innings state
-  const [tossWinner, setTossWinner] = useState(initialSnapshot.match.homeTeamId);
-  const [tossDecision, setTossDecision] = useState<"bat" | "bowl">("bat");
+  const [tossWinner, setTossWinner] = useState(
+    initialSnapshot.match.tossWinnerTeamId ?? initialSnapshot.match.homeTeamId,
+  );
+  const [tossDecision, setTossDecision] = useState<"bat" | "bowl">(
+    initialSnapshot.match.tossDecision === "bowl" ? "bowl" : "bat",
+  );
   const [openStriker, setOpenStriker] = useState(homePlayers[0]?.playerId ?? "");
   const [openNonStriker, setOpenNonStriker] = useState(
     homePlayers[1]?.playerId ?? homePlayers[0]?.playerId ?? "",
@@ -156,6 +160,43 @@ export function ScorerDeskClient({
       ? homePlayers
       : awayPlayers;
   }, [activeInnings, displaySnapshot.match.homeTeamId, homePlayers, awayPlayers]);
+
+  const nextInningsNumber = displaySnapshot.innings.length + 1;
+  const nextInningsHomeBats =
+    nextInningsNumber === 1
+      ? (tossWinner === displaySnapshot.match.homeTeamId && tossDecision === "bat") ||
+        (tossWinner === displaySnapshot.match.awayTeamId && tossDecision === "bowl")
+      : displaySnapshot.innings[0]?.bowlingTeamId === displaySnapshot.match.homeTeamId;
+
+  const nextBattingTeamId = nextInningsHomeBats
+    ? displaySnapshot.match.homeTeamId
+    : displaySnapshot.match.awayTeamId;
+  const nextBowlingTeamId = nextInningsHomeBats
+    ? displaySnapshot.match.awayTeamId
+    : displaySnapshot.match.homeTeamId;
+
+  const nextBattingRoster = nextInningsHomeBats ? homePlayers : awayPlayers;
+  const nextBowlingRoster = nextInningsHomeBats ? awayPlayers : homePlayers;
+
+  const resolvedOpenStriker = nextBattingRoster.some((p) => p.playerId === openStriker)
+    ? openStriker
+    : (nextBattingRoster[0]?.playerId ?? "");
+  const resolvedOpenNonStriker =
+    nextBattingRoster.some((p) => p.playerId === openNonStriker) &&
+    openNonStriker !== resolvedOpenStriker
+      ? openNonStriker
+      : (nextBattingRoster.find((p) => p.playerId !== resolvedOpenStriker)?.playerId ?? "");
+  const resolvedOpenBowler = nextBowlingRoster.some((p) => p.playerId === openBowler)
+    ? openBowler
+    : (nextBowlingRoster[0]?.playerId ?? "");
+
+  const canStartNextInnings =
+    nextBattingRoster.length >= 2 &&
+    nextBowlingRoster.length >= 1 &&
+    Boolean(resolvedOpenStriker) &&
+    Boolean(resolvedOpenNonStriker) &&
+    resolvedOpenStriker !== resolvedOpenNonStriker &&
+    Boolean(resolvedOpenBowler);
 
   const syncQueueNow = useCallback(async () => {
     if (!effectiveOnline) return;
@@ -242,21 +283,12 @@ export function ScorerDeskClient({
 
   async function handleStartInnings(inningsNumber: number) {
     setErrorMessage(null);
-    const homeBats =
-      inningsNumber === 1
-        ? (tossWinner === displaySnapshot.match.homeTeamId && tossDecision === "bat") ||
-          (tossWinner === displaySnapshot.match.awayTeamId && tossDecision === "bowl")
-        : displaySnapshot.innings[0]?.bowlingTeamId === displaySnapshot.match.homeTeamId;
-
-    const battingTeamId = homeBats
-      ? displaySnapshot.match.homeTeamId
-      : displaySnapshot.match.awayTeamId;
-    const bowlingTeamId = homeBats
-      ? displaySnapshot.match.awayTeamId
-      : displaySnapshot.match.homeTeamId;
-
-    const batList = homeBats ? homePlayers : awayPlayers;
-    const bowlList = homeBats ? awayPlayers : homePlayers;
+    if (!canStartNextInnings) {
+      setErrorMessage(
+        "Need at least 2 batters on the batting side and 1 bowler on the bowling side before starting.",
+      );
+      return;
+    }
 
     const res = await fetch(`/api/matches/${matchId}/state`, {
       method: "POST",
@@ -264,11 +296,11 @@ export function ScorerDeskClient({
       body: JSON.stringify({
         action: "start_innings",
         inningsNumber,
-        battingTeamId,
-        bowlingTeamId,
-        strikerId: openStriker || batList[0]?.playerId,
-        nonStrikerId: openNonStriker || batList[1]?.playerId,
-        bowlerId: openBowler || bowlList[0]?.playerId,
+        battingTeamId: nextBattingTeamId,
+        bowlingTeamId: nextBowlingTeamId,
+        strikerId: resolvedOpenStriker,
+        nonStrikerId: resolvedOpenNonStriker,
+        bowlerId: resolvedOpenBowler,
       }),
     });
     const data = (await res.json()) as { snapshot?: MatchScorecardSnapshot; error?: string };
@@ -637,87 +669,111 @@ export function ScorerDeskClient({
       ) : null}
 
       {/* Pre-Match Toss & Start Innings */}
-      {!activeInnings || activeInnings.status === "completed" ? (
-        <div className="grid gap-5 md:grid-cols-2">
-          <div className="space-y-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-5">
-            <h2 className="text-sm font-bold text-[#0F172A]">1. Record Toss Decision</h2>
-            <div className="grid grid-cols-2 gap-3">
-              <select
-                value={tossWinner}
-                onChange={(e) => setTossWinner(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
+      {displaySnapshot.match.status !== "completed" &&
+      displaySnapshot.match.status !== "abandoned" &&
+      displaySnapshot.innings.length < 2 &&
+      (!activeInnings || activeInnings.status === "completed") ? (
+        <div
+          className={`grid gap-5 ${
+            displaySnapshot.innings.length === 0 ? "md:grid-cols-2" : "md:grid-cols-1"
+          }`}
+        >
+          {displaySnapshot.innings.length === 0 ? (
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-5">
+              <h2 className="text-sm font-bold text-[#0F172A]">1. Record Toss Decision</h2>
+              <div className="grid grid-cols-2 gap-3">
+                <select
+                  value={tossWinner}
+                  onChange={(e) => setTossWinner(e.target.value)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
+                >
+                  <option value={displaySnapshot.match.homeTeamId}>
+                    {homeTeam?.name ?? "Home"}
+                  </option>
+                  <option value={displaySnapshot.match.awayTeamId}>
+                    {awayTeam?.name ?? "Away"}
+                  </option>
+                </select>
+                <select
+                  value={tossDecision}
+                  onChange={(e) => setTossDecision(e.target.value as "bat" | "bowl")}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
+                >
+                  <option value="bat">Elected to Bat</option>
+                  <option value="bowl">Elected to Bowl</option>
+                </select>
+              </div>
+              <button
+                type="button"
+                onClick={handleToss}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-[#0F172A] hover:bg-slate-50"
               >
-                <option value={displaySnapshot.match.homeTeamId}>
-                  {homeTeam?.name ?? "Home"}
-                </option>
-                <option value={displaySnapshot.match.awayTeamId}>
-                  {awayTeam?.name ?? "Away"}
-                </option>
-              </select>
-              <select
-                value={tossDecision}
-                onChange={(e) => setTossDecision(e.target.value as "bat" | "bowl")}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
-              >
-                <option value="bat">Elected to Bat</option>
-                <option value="bowl">Elected to Bowl</option>
-              </select>
+                Save Toss
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={handleToss}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-[#0F172A] hover:bg-slate-50"
-            >
-              Save Toss
-            </button>
-          </div>
+          ) : null}
 
           <div className="space-y-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-5">
-            <h2 className="flex items-center gap-2 text-sm font-bold text-[#0F172A]">
-              <Play className="h-4 w-4 text-[#16A34A]" />
-              2. Start Innings {displaySnapshot.innings.length + 1}
-            </h2>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-sm font-bold text-[#0F172A]">
+                <Play className="h-4 w-4 text-[#16A34A]" />
+                {displaySnapshot.innings.length === 0 ? "2. " : ""}Start Innings{" "}
+                {nextInningsNumber}
+              </h2>
+              <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 border border-slate-200">
+                {(nextInningsHomeBats ? homeTeam?.shortCode : awayTeam?.shortCode) ?? "BAT"} batting
+                {" • "}
+                {(nextInningsHomeBats ? awayTeam?.shortCode : homeTeam?.shortCode) ?? "BOWL"}{" "}
+                bowling
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <select
-                value={openStriker}
+                value={resolvedOpenStriker}
                 onChange={(e) => setOpenStriker(e.target.value)}
                 className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-[#0F172A]"
               >
-                {[...homePlayers, ...awayPlayers].map((p) => (
+                {nextBattingRoster.map((p) => (
                   <option key={p.playerId} value={p.playerId}>
                     Str: {p.displayName}
                   </option>
                 ))}
               </select>
               <select
-                value={openNonStriker}
+                value={resolvedOpenNonStriker}
                 onChange={(e) => setOpenNonStriker(e.target.value)}
                 className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-[#0F172A]"
               >
-                {[...homePlayers, ...awayPlayers].map((p) => (
+                {nextBattingRoster.map((p) => (
                   <option key={p.playerId} value={p.playerId}>
                     Non: {p.displayName}
                   </option>
                 ))}
               </select>
               <select
-                value={openBowler}
+                value={resolvedOpenBowler}
                 onChange={(e) => setOpenBowler(e.target.value)}
                 className="rounded-lg border border-slate-300 bg-white px-2 py-2 text-xs text-[#0F172A]"
               >
-                {[...awayPlayers, ...homePlayers].map((p) => (
+                {nextBowlingRoster.map((p) => (
                   <option key={p.playerId} value={p.playerId}>
                     Bowl: {p.displayName}
                   </option>
                 ))}
               </select>
             </div>
+            {!canStartNextInnings ? (
+              <p className="text-xs font-medium text-[#D97706]">
+                Both squads need batters (min 2) and bowlers (min 1) in Match Setup before starting.
+              </p>
+            ) : null}
             <button
               type="button"
-              onClick={() => handleStartInnings(displaySnapshot.innings.length + 1)}
-              className="rounded-lg bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+              disabled={!canStartNextInnings}
+              onClick={() => handleStartInnings(nextInningsNumber)}
+              className="rounded-lg bg-[#2563EB] px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40"
             >
-              Start Innings {displaySnapshot.innings.length + 1}
+              Start Innings {nextInningsNumber}
             </button>
           </div>
         </div>
