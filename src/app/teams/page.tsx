@@ -1,10 +1,16 @@
 import { redirect } from "next/navigation";
-import { desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { OperatorAccessDenied } from "@/components/auth/OperatorAccessDenied";
 import { AdminShell } from "@/components/layout/AdminShell";
 import { TeamsPlayersClient } from "@/components/teams/TeamsPlayersClient";
 import { getDb } from "@/lib/db";
-import { mediaAssets, players, teams, tournaments } from "@/lib/db/schema";
+import {
+  mediaAssets,
+  players,
+  teamSquadMembers,
+  teams,
+  tournaments,
+} from "@/lib/db/schema";
 import {
   getServerSessionContext,
   hasAnyOperatorAccess,
@@ -14,7 +20,11 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export default async function TeamsPage() {
+export default async function TeamsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ team?: string }>;
+}) {
   const ctx = await getServerSessionContext();
   if (!ctx) {
     redirect("/login?next=/teams");
@@ -24,8 +34,10 @@ export default async function TeamsPage() {
     return <OperatorAccessDenied email={ctx.user.email} />;
   }
 
+  const { team: initialTeamFilter } = await searchParams;
   const db = getDb();
-  const [tournamentRows, teamRows, playerRows] = await Promise.all([
+
+  const [tournamentRows, teamRows, playerRows, squadRows] = await Promise.all([
     db
       .select({
         id: tournaments.id,
@@ -45,7 +57,7 @@ export default async function TeamsPage() {
       })
       .from(teams)
       .leftJoin(mediaAssets, eq(teams.logoAssetId, mediaAssets.id))
-      .orderBy(desc(teams.createdAt)),
+      .orderBy(asc(teams.name)),
     db
       .select({
         id: players.id,
@@ -56,8 +68,33 @@ export default async function TeamsPage() {
       })
       .from(players)
       .leftJoin(mediaAssets, eq(players.photoAssetId, mediaAssets.id))
-      .orderBy(desc(players.createdAt)),
+      .orderBy(asc(players.fullName)),
+    db
+      .select({
+        tournamentId: teamSquadMembers.tournamentId,
+        teamId: teamSquadMembers.teamId,
+        playerId: teamSquadMembers.playerId,
+      })
+      .from(teamSquadMembers)
+      .where(and(eq(teamSquadMembers.isActive, true))),
   ]);
+
+  const activeTournament =
+    tournamentRows.find((t) => t.status === "active") ?? tournamentRows[0] ?? null;
+
+  const teamByPlayer = new Map<string, string>();
+  for (const s of squadRows) {
+    if (!activeTournament || s.tournamentId === activeTournament.id) {
+      teamByPlayer.set(s.playerId, s.teamId);
+    } else if (!teamByPlayer.has(s.playerId)) {
+      teamByPlayer.set(s.playerId, s.teamId);
+    }
+  }
+
+  const enrichedPlayers = playerRows.map((p) => ({
+    ...p,
+    teamId: teamByPlayer.get(p.id) ?? null,
+  }));
 
   return (
     <AdminShell
@@ -65,13 +102,14 @@ export default async function TeamsPage() {
       isSuperAdmin={isGlobalSuperAdmin(ctx.assignments)}
       simpleMode={isSimpleTournamentMode()}
       activeKey="teams"
-      title="Teams & Players Management"
-      subtitle="Create franchises, register bulk/single squads, and upload crests or player photos."
+      title="Teams & Players"
+      subtitle="Manage your auction squads, filter by team, edit/remove players, or import directly from auction data."
     >
       <TeamsPlayersClient
         tournaments={tournamentRows}
         initialTeams={teamRows}
-        initialPlayers={playerRows}
+        initialPlayers={enrichedPlayers}
+        initialTeamFilter={initialTeamFilter ?? "all"}
       />
     </AdminShell>
   );

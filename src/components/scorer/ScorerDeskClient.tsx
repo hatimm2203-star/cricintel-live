@@ -6,12 +6,10 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   Download,
-  ExternalLink,
   History,
   Pencil,
   Play,
   RefreshCw,
-  Save,
   Undo2,
   Wifi,
   WifiOff,
@@ -137,14 +135,6 @@ export function ScorerDeskClient({
   const lastStatusRef = useRef<string>(initialSnapshot.match.status);
   const syncInFlightRef = useRef(false);
   const resyncRequestedRef = useRef(false);
-
-  // YouTube Broadcast Control state
-  const [ytUrl, setYtUrl] = useState(initialSnapshot.match.youtubeLiveUrl ?? "");
-  const [ytStatus, setYtStatus] = useState<"scheduled" | "live" | "ended">(
-    (initialSnapshot.match.youtubeBroadcastStatus as "scheduled" | "live" | "ended") ||
-      "scheduled",
-  );
-  const [savingBroadcast, setSavingBroadcast] = useState(false);
 
   const effectiveOnline = isOnline && !simulateOffline;
 
@@ -491,34 +481,6 @@ export function ScorerDeskClient({
     setStatusMessage(`Match status set to ${nextStatus.replace(/_/g, " ")}.`);
   }
 
-  async function handleSaveBroadcast() {
-    setSavingBroadcast(true);
-    setErrorMessage(null);
-    setStatusMessage(null);
-    try {
-      const res = await fetch(`/api/matches/${matchId}/broadcast`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          youtubeLiveUrl: ytUrl.trim() || null,
-          youtubeBroadcastStatus: ytStatus,
-        }),
-      });
-      const data = (await res.json()) as {
-        snapshot?: MatchScorecardSnapshot;
-        error?: string;
-      };
-      if (!res.ok || !data.snapshot) {
-        setErrorMessage(data.error ?? "Unable to save YouTube broadcast");
-        return;
-      }
-      setServerSnapshot(data.snapshot);
-      setStatusMessage("Saved YouTube broadcast URL & status.");
-    } finally {
-      setSavingBroadcast(false);
-    }
-  }
-
   async function handleRecordBall(runsBatter: number) {
     if (!activeInnings) return;
     if (!activeInnings.strikerId || !activeInnings.nonStrikerId) {
@@ -827,6 +789,28 @@ export function ScorerDeskClient({
             Undo Last Ball
           </button>
 
+          {activeInnings?.status === "in_progress" && displaySnapshot.innings.length === 1 ? (
+            <button
+              type="button"
+              onClick={() => handleMatchStatusUpdate("innings_break")}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#0F172A] hover:bg-slate-50"
+            >
+              Innings Break
+            </button>
+          ) : null}
+
+          {displaySnapshot.innings.length >= 2 &&
+          displaySnapshot.match.status !== "completed" &&
+          displaySnapshot.match.status !== "abandoned" ? (
+            <button
+              type="button"
+              onClick={() => handleMatchStatusUpdate("completed")}
+              className="rounded-lg bg-[#16A34A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-700"
+            >
+              Finish Match
+            </button>
+          ) : null}
+
           <button
             type="button"
             onClick={handleDownloadBackup}
@@ -990,9 +974,8 @@ export function ScorerDeskClient({
         </div>
       ) : null}
 
-      {/* Main 3-Col Layout: Scoring Pad + YouTube Broadcast */}
-      <div className="grid gap-5 lg:grid-cols-3">
-        <div className="space-y-4 lg:col-span-2">
+      {/* Full-Width Scoring Console */}
+      <div className="space-y-4">
           {/* Crease Strip */}
           {activeInnings ? (
             <div className="grid gap-3 sm:grid-cols-3">
@@ -1423,113 +1406,6 @@ export function ScorerDeskClient({
               </div>
             </div>
           ) : null}
-        </div>
-
-        {/* Right Column: YouTube Live Broadcast + Match Controls */}
-        <div className="space-y-4">
-          <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-[#0F172A]">YouTube Live Broadcast</h2>
-              <span
-                className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase ${
-                  ytStatus === "live"
-                    ? "bg-[#FEE2E2] text-[#DC2626]"
-                    : ytStatus === "scheduled"
-                      ? "bg-[#FEF3C7] text-[#D97706]"
-                      : "bg-slate-200 text-slate-700"
-                }`}
-              >
-                {ytStatus}
-              </span>
-            </div>
-            <p className="mt-1 text-xs text-slate-500">
-              Save the official YouTube Live link for future public broadcast playback.
-            </p>
-
-            <div className="mt-3 space-y-3">
-              <input
-                type="url"
-                placeholder="https://www.youtube.com/watch?v=..."
-                value={ytUrl}
-                onChange={(e) => setYtUrl(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
-              />
-              <div className="grid grid-cols-3 gap-1.5">
-                {(["scheduled", "live", "ended"] as const).map((statusOpt) => (
-                  <button
-                    key={statusOpt}
-                    type="button"
-                    onClick={() => setYtStatus(statusOpt)}
-                    className={`rounded-lg border py-1.5 text-xs font-semibold capitalize ${
-                      ytStatus === statusOpt
-                        ? "border-[#2563EB] bg-[#DBEAFE] text-[#2563EB]"
-                        : "border-slate-200 bg-white text-slate-600"
-                    }`}
-                  >
-                    {statusOpt}
-                  </button>
-                ))}
-              </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  disabled={savingBroadcast}
-                  onClick={handleSaveBroadcast}
-                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#2563EB] py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  {savingBroadcast ? "Saving..." : "Save Broadcast"}
-                </button>
-                {ytUrl ? (
-                  <a
-                    href={ytUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-[#0F172A] hover:bg-slate-50"
-                  >
-                    Open <ExternalLink className="h-3 w-3" />
-                  </a>
-                ) : null}
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-4">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Match State Controls
-            </h3>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => handleMatchStatusUpdate("rain_delay")}
-                className="rounded-lg border border-amber-200 bg-[#FEF3C7] py-2 text-xs font-semibold text-[#D97706]"
-              >
-                Rain Delay
-              </button>
-              <button
-                type="button"
-                onClick={() => handleMatchStatusUpdate("innings_break")}
-                className="rounded-lg border border-slate-200 bg-[#F8FAFC] py-2 text-xs font-semibold text-[#0F172A]"
-              >
-                Innings Break
-              </button>
-            </div>
-            <button
-              type="button"
-              onClick={() => handleMatchStatusUpdate("live")}
-              className="w-full rounded-lg border border-slate-200 bg-[#F8FAFC] py-2 text-xs font-semibold text-[#0F172A]"
-            >
-              Resume Live Play
-            </button>
-            <button
-              type="button"
-              onClick={() => handleMatchStatusUpdate("completed")}
-              className="w-full rounded-lg bg-[#16A34A] py-2 text-xs font-semibold text-white hover:bg-green-700"
-            >
-              Finalize Official Result
-            </button>
-          </div>
-        </div>
       </div>
 
       {/* Correction Audit Trail */}

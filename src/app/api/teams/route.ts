@@ -24,8 +24,22 @@ const createTeamSchema = z.object({
     .regex(/^[A-Za-z0-9]+$/, "Short code must be alphanumeric"),
   primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#10b981"),
   secondaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default("#0f172a"),
+  logoUrl: z.string().url().max(1000).nullable().optional(),
   tournamentId: z.string().uuid().optional(),
   groupId: z.string().uuid().optional(),
+});
+
+const updateTeamSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().min(2).max(80).optional(),
+  shortCode: z
+    .string()
+    .min(2)
+    .max(5)
+    .regex(/^[A-Za-z0-9]+$/, "Short code must be alphanumeric")
+    .optional(),
+  primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  logoUrl: z.string().url().max(1000).nullable().optional(),
 });
 
 export async function GET() {
@@ -64,6 +78,22 @@ export async function POST(request: Request) {
 
     const db = getDb();
     const created = await db.transaction(async (tx) => {
+      let logoAssetId: string | null = null;
+      if (body.logoUrl) {
+        const [asset] = await tx
+          .insert(mediaAssets)
+          .values({
+            blobUrl: body.logoUrl,
+            pathname: `external/team-${Date.now()}-${body.shortCode.trim().toUpperCase()}`,
+            contentType: "image/jpeg",
+            byteSize: 0,
+            entityType: "team_logo",
+            uploadedBy: actor.user.id,
+          })
+          .returning();
+        logoAssetId = asset.id;
+      }
+
       const [team] = await tx
         .insert(teams)
         .values({
@@ -71,6 +101,7 @@ export async function POST(request: Request) {
           shortCode: body.shortCode.trim().toUpperCase(),
           primaryColor: body.primaryColor,
           secondaryColor: body.secondaryColor,
+          logoAssetId,
           createdBy: actor.user.id,
         })
         .returning();
@@ -118,27 +149,147 @@ export async function POST(request: Request) {
         ipAddress: getClientIp(request),
       });
 
-      return team;
+      return { ...team, logoUrl: body.logoUrl ?? null };
     });
 
     return NextResponse.json({ team: created }, { status: 201 });
   } catch (error) {
-    if (
-      error instanceof Error &&
-      "code" in error &&
-      (error as { code?: string }).code === "23505"
-    ) {
+    const pgCode =
+      error && typeof error === "object"
+        ? ((error as { code?: string }).code ??
+          (error as { cause?: { code?: string } }).cause?.code)
+        : undefined;
+    if (pgCode === "23505") {
       return NextResponse.json(
         { error: "Team short code already exists" },
         { status: 409 },
       );
     }
-    if (
-      error instanceof Error &&
-      "code" in error &&
-      (error as { code?: string }).code === "23503"
-    ) {
+    if (pgCode === "23503") {
       return handleApiError(new AuthGuardError(404, "Referenced tournament or group not found"));
+    }
+    return handleApiError(error);
+  }
+}
+
+export async function PATCH(request: Request) {
+  try {
+    const body = updateTeamSchema.parse(await request.json());
+    const actor = await requireScopedPermission(
+      "team.manage",
+      { scopeType: "team", scopeId: body.id },
+      request.headers,
+    );
+
+    const db = getDb();
+    const updated = await db.transaction(async (tx) => {
+      let nextLogoAssetId: string | null | undefined = undefined;
+      if (body.logoUrl !== undefined) {
+        if (body.logoUrl) {
+          const [asset] = await tx
+            .insert(mediaAssets)
+            .values({
+              blobUrl: body.logoUrl,
+              pathname: `external/team-${Date.now()}-${body.id}`,
+              contentType: "image/jpeg",
+              byteSize: 0,
+              entityType: "team_logo",
+              entityId: body.id,
+              uploadedBy: actor.user.id,
+            })
+            .returning();
+          nextLogoAssetId = asset.id;
+        } else {
+          nextLogoAssetId = null;
+        }
+      }
+
+      const [team] = await tx
+        .update(teams)
+        .set({
+          ...(body.name ? { name: body.name.trim() } : {}),
+          ...(body.shortCode ? { shortCode: body.shortCode.trim().toUpperCase() } : {}),
+          ...(body.primaryColor ? { primaryColor: body.primaryColor } : {}),
+          ...(nextLogoAssetId !== undefined ? { logoAssetId: nextLogoAssetId } : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(teams.id, body.id))
+        .returning();
+
+      if (!team) {
+        throw new AuthGuardError(404, "Team not found");
+      }
+
+      await tx.insert(auditLogs).values({
+        actorUserId: actor.user.id,
+        action: "team.updated",
+        resourceType: "team",
+        resourceId: team.id,
+        metadataJson: { name: team.name, shortCode: team.shortCode },
+        ipAddress: getClientIp(request),
+      });
+
+      return team;
+    });
+
+    return NextResponse.json({ team: updated });
+  } catch (error) {
+    const pgCode =
+      error && typeof error === "object"
+        ? ((error as { code?: string }).code ??
+          (error as { cause?: { code?: string } }).cause?.code)
+        : undefined;
+    if (pgCode === "23505") {
+      return NextResponse.json({ error: "Team short code already exists" }, { status: 409 });
+    }
+    return handleApiError(error);
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const url = new URL(request.url);
+    const id = z.string().uuid().parse(url.searchParams.get("id"));
+
+    const actor = await requireScopedPermission(
+      "team.manage",
+      { scopeType: "team", scopeId: id },
+      request.headers,
+    );
+
+    const db = getDb();
+    await db.transaction(async (tx) => {
+      await tx.delete(standings).where(eq(standings.teamId, id));
+      await tx.delete(tournamentTeams).where(eq(tournamentTeams.teamId, id));
+      const deleted = await tx.delete(teams).where(eq(teams.id, id)).returning();
+      if (deleted.length === 0) {
+        throw new AuthGuardError(404, "Team not found");
+      }
+      await tx.insert(auditLogs).values({
+        actorUserId: actor.user.id,
+        action: "team.deleted",
+        resourceType: "team",
+        resourceId: id,
+        metadataJson: { name: deleted[0]!.name, shortCode: deleted[0]!.shortCode },
+        ipAddress: getClientIp(request),
+      });
+    });
+
+    return NextResponse.json({ ok: true, id });
+  } catch (error) {
+    const pgCode =
+      error && typeof error === "object"
+        ? ((error as { code?: string }).code ??
+          (error as { cause?: { code?: string } }).cause?.code)
+        : undefined;
+    if (pgCode === "23503") {
+      return NextResponse.json(
+        {
+          error:
+            "This team is scheduled in a match or has squad players referenced by matches. Delete those matches first.",
+        },
+        { status: 409 },
+      );
     }
     return handleApiError(error);
   }

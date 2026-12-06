@@ -1,7 +1,18 @@
 "use client";
 
 import { useState } from "react";
-import { Upload, UserPlus, Users } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  DownloadCloud,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+  UserCircle,
+  Users,
+  X,
+} from "lucide-react";
 
 interface TournamentOption {
   id: string;
@@ -24,173 +35,409 @@ interface PlayerRow {
   displayName: string;
   playingRole: string;
   photoUrl?: string | null;
+  teamId?: string | null;
 }
+
+const ROLE_LABELS: Record<string, string> = {
+  batter: "Batsman",
+  bowler: "Bowler",
+  all_rounder: "All-rounder",
+  wicketkeeper_batter: "Wicketkeeper",
+};
 
 export function TeamsPlayersClient({
   tournaments,
   initialTeams,
   initialPlayers,
+  initialTeamFilter = "all",
 }: {
   tournaments: TournamentOption[];
   initialTeams: TeamRow[];
   initialPlayers: PlayerRow[];
+  initialTeamFilter?: string;
 }) {
-  const [teams, setTeams] = useState(initialTeams);
-  const [players, setPlayers] = useState(initialPlayers);
+  const router = useRouter();
+  const [activeTab, setActiveTab] = useState<"players" | "teams">("players");
+  const [teams, setTeams] = useState<TeamRow[]>(initialTeams);
+  const [players, setPlayers] = useState<PlayerRow[]>(initialPlayers);
   const [selectedTid, setSelectedTid] = useState(tournaments[0]?.id ?? "");
-  const [selectedTeamId, setSelectedTeamId] = useState(initialTeams[0]?.id ?? "");
 
-  const [teamName, setTeamName] = useState("");
-  const [teamCode, setTeamCode] = useState("");
-  const [primaryColor, setPrimaryColor] = useState("#2563EB");
-
-  const [playerNamesBulk, setPlayerNamesBulk] = useState("");
-  const [playerRole, setPlayerRole] = useState<
-    "batter" | "bowler" | "all_rounder" | "wicketkeeper_batter"
-  >("all_rounder");
-
-  const [uploadType, setUploadType] = useState<"team_logo" | "player_photo">("team_logo");
-  const [uploadEntityId, setUploadEntityId] = useState(initialTeams[0]?.id ?? "");
-  const [uploadFile, setUploadFile] = useState<File | null>(null);
-
-  const [filterQuery, setFilterQuery] = useState("");
-  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [teamFilter, setTeamFilter] = useState<string>(initialTeamFilter);
+  const [search, setSearch] = useState("");
+  const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  async function handleCreateTeam(e: React.FormEvent) {
-    e.preventDefault();
-    setBusyAction("create_team");
-    setError(null);
-    setNotice(null);
-    try {
-      const res = await fetch("/api/teams", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: teamName,
-          shortCode: teamCode,
-          primaryColor,
-          tournamentId: selectedTid || undefined,
-        }),
-      });
-      const data = (await res.json()) as { team?: TeamRow; error?: string };
-      if (!res.ok || !data.team) {
-        setError(data.error ?? "Failed to create team");
-        return;
-      }
-      setTeams((prev) => [data.team!, ...prev]);
-      setSelectedTeamId(data.team.id);
-      setTeamName("");
-      setTeamCode("");
-      setNotice(`Team ${data.team.name} (${data.team.shortCode}) created and enrolled.`);
-    } finally {
-      setBusyAction(null);
+  // Add/Edit Player Drawer state
+  const [playerDrawerOpen, setPlayerDrawerOpen] = useState(false);
+  const [editingPlayer, setEditingPlayer] = useState<PlayerRow | null>(null);
+  const [pName, setPName] = useState("");
+  const [pRole, setPRole] = useState<
+    "batter" | "bowler" | "all_rounder" | "wicketkeeper_batter"
+  >("batter");
+  const [pTeamId, setPTeamId] = useState<string>(initialTeams[0]?.id ?? "");
+  const [pPhotoUrl, setPPhotoUrl] = useState("");
+  const [pPhotoFile, setPPhotoFile] = useState<File | null>(null);
+
+  // Add/Edit Team Drawer state
+  const [teamDrawerOpen, setTeamDrawerOpen] = useState(false);
+  const [editingTeam, setEditingTeam] = useState<TeamRow | null>(null);
+  const [tName, setTName] = useState("");
+  const [tCode, setTCode] = useState("");
+  const [tColor, setTColor] = useState("#2563EB");
+  const [tLogoUrl, setTLogoUrl] = useState("");
+  const [tLogoFile, setTLogoFile] = useState<File | null>(null);
+
+  // Auction / CSV Import Modal state
+  const [importOpen, setImportOpen] = useState(false);
+  const [importMode, setImportMode] = useState<"tcl_auction" | "csv" | "json_sheets">(
+    "tcl_auction",
+  );
+  const [replaceExisting, setReplaceExisting] = useState(true);
+  const [csvText, setCsvText] = useState("");
+  const [csvTeamId, setCsvTeamId] = useState(initialTeams[0]?.id ?? "");
+  const [jsonText, setJsonText] = useState("");
+
+  const teamMap = new Map(teams.map((t) => [t.id, t]));
+
+  const filteredPlayers = players.filter((p) => {
+    if (teamFilter !== "all") {
+      if (teamFilter === "unassigned" && p.teamId) return false;
+      if (teamFilter !== "unassigned" && p.teamId !== teamFilter) return false;
     }
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    const tNameLower = p.teamId ? (teamMap.get(p.teamId)?.name.toLowerCase() ?? "") : "";
+    return (
+      p.fullName.toLowerCase().includes(q) ||
+      (ROLE_LABELS[p.playingRole] ?? p.playingRole).toLowerCase().includes(q) ||
+      tNameLower.includes(q)
+    );
+  });
+
+  const filteredTeams = teams.filter((t) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return t.name.toLowerCase().includes(q) || t.shortCode.toLowerCase().includes(q);
+  });
+
+  function openAddPlayer() {
+    setEditingPlayer(null);
+    setPName("");
+    setPRole("batter");
+    setPTeamId(teamFilter !== "all" && teamFilter !== "unassigned" ? teamFilter : (teams[0]?.id ?? ""));
+    setPPhotoUrl("");
+    setPPhotoFile(null);
+    setPlayerDrawerOpen(true);
   }
 
-  async function handleAddPlayers(e: React.FormEvent) {
+  function openEditPlayer(p: PlayerRow) {
+    setEditingPlayer(p);
+    setPName(p.fullName);
+    setPRole(
+      (p.playingRole as "batter" | "bowler" | "all_rounder" | "wicketkeeper_batter") ||
+        "batter",
+    );
+    setPTeamId(p.teamId ?? "");
+    setPPhotoUrl(p.photoUrl ?? "");
+    setPPhotoFile(null);
+    setPlayerDrawerOpen(true);
+  }
+
+  function openAddTeam() {
+    setEditingTeam(null);
+    setTName("");
+    setTCode("");
+    setTColor("#2563EB");
+    setTLogoUrl("");
+    setTLogoFile(null);
+    setTeamDrawerOpen(true);
+  }
+
+  function openEditTeam(t: TeamRow) {
+    setEditingTeam(t);
+    setTName(t.name);
+    setTCode(t.shortCode);
+    setTColor(t.primaryColor || "#2563EB");
+    setTLogoUrl(t.logoUrl ?? "");
+    setTLogoFile(null);
+    setTeamDrawerOpen(true);
+  }
+
+  async function uploadAssetFile(
+    file: File,
+    entityType: "team_logo" | "player_photo",
+    entityId: string,
+  ): Promise<string | null> {
+    const form = new FormData();
+    form.set("file", file);
+    form.set("entityType", entityType);
+    form.set("entityId", entityId);
+    if (entityType === "team_logo") {
+      form.set("scopeType", "team");
+      form.set("scopeId", entityId);
+    } else if (selectedTid) {
+      form.set("scopeType", "tournament");
+      form.set("scopeId", selectedTid);
+    }
+    const res = await fetch("/api/media/upload", { method: "POST", body: form });
+    const data = (await res.json()) as { asset?: { blobUrl: string }; error?: string };
+    if (!res.ok || !data.asset) {
+      throw new Error(data.error ?? "Image upload failed");
+    }
+    return data.asset.blobUrl;
+  }
+
+  async function handleSavePlayer(e: React.FormEvent) {
     e.preventDefault();
-    setBusyAction("add_players");
+    setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      const names = playerNamesBulk
-        .split(/[\n,]+/)
-        .map((s) => s.trim())
-        .filter((s) => s.length >= 2);
-      if (names.length === 0) {
-        setError("Enter at least one player name (2+ characters).");
-        return;
-      }
-      const added: PlayerRow[] = [];
-      for (const fullName of names) {
+      const cleanUrl = pPhotoUrl.trim() || null;
+      if (editingPlayer) {
         const res = await fetch("/api/players", {
-          method: "POST",
+          method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            fullName,
-            displayName: fullName,
-            playingRole: playerRole,
+            id: editingPlayer.id,
+            fullName: pName.trim(),
+            displayName: pName.trim().slice(0, 40),
+            playingRole: pRole,
             tournamentId: selectedTid || undefined,
-            teamId: selectedTeamId || undefined,
+            teamId: pTeamId || null,
+            photoUrl: pPhotoFile ? undefined : cleanUrl,
           }),
         });
         const data = (await res.json()) as { player?: PlayerRow; error?: string };
         if (!res.ok || !data.player) {
-          setError(data.error ?? `Failed adding ${fullName}`);
+          setError(data.error ?? "Failed updating player");
           return;
         }
-        added.push(data.player);
+        let finalPhoto = cleanUrl;
+        if (pPhotoFile) {
+          finalPhoto = await uploadAssetFile(pPhotoFile, "player_photo", editingPlayer.id);
+        }
+        setPlayers((prev) =>
+          prev.map((row) =>
+            row.id === editingPlayer.id
+              ? {
+                  ...row,
+                  fullName: data.player!.fullName,
+                  displayName: data.player!.displayName,
+                  playingRole: data.player!.playingRole,
+                  teamId: pTeamId || null,
+                  photoUrl: finalPhoto,
+                }
+              : row,
+          ),
+        );
+        setNotice(`Updated ${pName.trim()}`);
+      } else {
+        const res = await fetch("/api/players", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fullName: pName.trim(),
+            displayName: pName.trim().slice(0, 40),
+            playingRole: pRole,
+            tournamentId: selectedTid || undefined,
+            teamId: pTeamId || undefined,
+            photoUrl: pPhotoFile ? null : cleanUrl,
+          }),
+        });
+        const data = (await res.json()) as { player?: PlayerRow; error?: string };
+        if (!res.ok || !data.player) {
+          setError(data.error ?? "Failed adding player");
+          return;
+        }
+        let finalPhoto = cleanUrl;
+        if (pPhotoFile) {
+          finalPhoto = await uploadAssetFile(pPhotoFile, "player_photo", data.player.id);
+        }
+        setPlayers((prev) => [
+          { ...data.player!, teamId: pTeamId || null, photoUrl: finalPhoto },
+          ...prev,
+        ]);
+        setNotice(`Added ${data.player.fullName}`);
       }
-      setPlayers((prev) => [...added, ...prev]);
-      setPlayerNamesBulk("");
-      setNotice(`Registered ${added.length} player(s) into squad.`);
+      setPlayerDrawerOpen(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed saving player");
     } finally {
-      setBusyAction(null);
+      setBusy(false);
     }
   }
 
-  async function handleUpload(e: React.FormEvent) {
+  async function handleDeletePlayer(p: PlayerRow) {
+    if (!window.confirm(`Remove ${p.fullName}?`)) return;
+    setError(null);
+    setNotice(null);
+    const res = await fetch(`/api/players?id=${encodeURIComponent(p.id)}`, {
+      method: "DELETE",
+    });
+    const data = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      setError(data.error ?? "Could not delete player");
+      return;
+    }
+    setPlayers((prev) => prev.filter((row) => row.id !== p.id));
+    setNotice(`Removed ${p.fullName}`);
+  }
+
+  async function handleSaveTeam(e: React.FormEvent) {
     e.preventDefault();
-    if (!uploadFile || !uploadEntityId) return;
-    setBusyAction("upload");
+    setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      const form = new FormData();
-      form.set("file", uploadFile);
-      form.set("entityType", uploadType);
-      form.set("entityId", uploadEntityId);
-      if (uploadType === "team_logo") {
-        form.set("scopeType", "team");
-        form.set("scopeId", uploadEntityId);
-      } else if (selectedTid) {
-        form.set("scopeType", "tournament");
-        form.set("scopeId", selectedTid);
-      }
-      const res = await fetch("/api/media/upload", { method: "POST", body: form });
-      const data = (await res.json()) as { asset?: { blobUrl: string }; error?: string };
-      if (!res.ok || !data.asset) {
-        setError(data.error ?? "Upload failed");
-        return;
-      }
-      if (uploadType === "team_logo") {
+      const cleanLogo = tLogoUrl.trim() || null;
+      if (editingTeam) {
+        const res = await fetch("/api/teams", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: editingTeam.id,
+            name: tName.trim(),
+            shortCode: tCode.trim().toUpperCase(),
+            primaryColor: tColor,
+            logoUrl: tLogoFile ? undefined : cleanLogo,
+          }),
+        });
+        const data = (await res.json()) as { team?: TeamRow; error?: string };
+        if (!res.ok || !data.team) {
+          setError(data.error ?? "Failed updating team");
+          return;
+        }
+        let finalLogo = cleanLogo;
+        if (tLogoFile) {
+          finalLogo = await uploadAssetFile(tLogoFile, "team_logo", editingTeam.id);
+        }
         setTeams((prev) =>
-          prev.map((t) =>
-            t.id === uploadEntityId ? { ...t, logoUrl: data.asset!.blobUrl } : t,
+          prev.map((row) =>
+            row.id === editingTeam.id
+              ? {
+                  ...row,
+                  name: data.team!.name,
+                  shortCode: data.team!.shortCode,
+                  primaryColor: data.team!.primaryColor,
+                  logoUrl: finalLogo,
+                }
+              : row,
           ),
         );
+        setNotice(`Updated ${data.team.name}`);
       } else {
-        setPlayers((prev) =>
-          prev.map((p) =>
-            p.id === uploadEntityId ? { ...p, photoUrl: data.asset!.blobUrl } : p,
-          ),
-        );
+        const res = await fetch("/api/teams", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: tName.trim(),
+            shortCode: tCode.trim().toUpperCase(),
+            primaryColor: tColor,
+            logoUrl: tLogoFile ? null : cleanLogo,
+            tournamentId: selectedTid || undefined,
+          }),
+        });
+        const data = (await res.json()) as { team?: TeamRow; error?: string };
+        if (!res.ok || !data.team) {
+          setError(data.error ?? "Failed creating team");
+          return;
+        }
+        let finalLogo = cleanLogo;
+        if (tLogoFile) {
+          finalLogo = await uploadAssetFile(tLogoFile, "team_logo", data.team.id);
+        }
+        setTeams((prev) => [...prev, { ...data.team!, logoUrl: finalLogo }]);
+        setNotice(`Added team ${data.team.name}`);
       }
-      setUploadFile(null);
-      setNotice(`Media uploaded to Vercel Blob (${data.asset.blobUrl})`);
+      setTeamDrawerOpen(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed saving team");
     } finally {
-      setBusyAction(null);
+      setBusy(false);
     }
   }
 
-  const q = filterQuery.trim().toLowerCase();
-  const filteredTeams = teams.filter(
-    (t) =>
-      !q ||
-      t.name.toLowerCase().includes(q) ||
-      t.shortCode.toLowerCase().includes(q),
-  );
-  const filteredPlayers = players.filter(
-    (p) =>
-      !q ||
-      p.fullName.toLowerCase().includes(q) ||
-      p.playingRole.toLowerCase().includes(q),
-  );
+  async function handleDeleteTeam(t: TeamRow) {
+    if (!window.confirm(`Delete team ${t.name}?`)) return;
+    setError(null);
+    setNotice(null);
+    const res = await fetch(`/api/teams?id=${encodeURIComponent(t.id)}`, {
+      method: "DELETE",
+    });
+    const data = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      setError(data.error ?? "Could not delete team");
+      return;
+    }
+    setTeams((prev) => prev.filter((row) => row.id !== t.id));
+    setPlayers((prev) => prev.map((p) => (p.teamId === t.id ? { ...p, teamId: null } : p)));
+    if (teamFilter === t.id) setTeamFilter("all");
+    setNotice(`Removed team ${t.name}`);
+  }
+
+  async function handleAuctionImport(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      let payload: Record<string, unknown>;
+      if (importMode === "tcl_auction") {
+        payload = {
+          mode: "tcl_auction",
+          replaceExisting,
+          tournamentId: replaceExisting ? undefined : selectedTid || undefined,
+        };
+      } else if (importMode === "csv") {
+        payload = {
+          mode: "csv",
+          tournamentId: selectedTid || undefined,
+          teamId: csvTeamId || undefined,
+          csvText,
+        };
+      } else {
+        const parsedJson = JSON.parse(jsonText);
+        payload = {
+          mode: "json_sheets",
+          replaceExisting,
+          tournamentId: replaceExisting ? undefined : selectedTid || undefined,
+          snapshot: parsedJson,
+        };
+      }
+
+      const res = await fetch("/api/auction/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json()) as {
+        teamsImported?: number;
+        playersImported?: number;
+        error?: string;
+      };
+      if (!res.ok) {
+        setError(data.error ?? "Import failed");
+        return;
+      }
+      setImportOpen(false);
+      setCsvText("");
+      setJsonText("");
+      setNotice(
+        `Imported ${data.teamsImported ?? 0} team(s) and ${data.playersImported ?? 0} player(s) from auction data.`,
+      );
+      router.refresh();
+      window.location.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Invalid import format");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {error ? (
         <div className="rounded-xl border border-red-200 bg-[#FEE2E2] px-4 py-3 text-xs font-medium text-[#DC2626]">
           {error}
@@ -202,245 +449,656 @@ export function TeamsPlayersClient({
         </div>
       ) : null}
 
-      <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
-        <label className="block text-xs font-semibold text-[#0F172A]">
-          Active Tournament Enrollment Context
-        </label>
-        <select
-          value={selectedTid}
-          onChange={(e) => setSelectedTid(e.target.value)}
-          className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-[#0F172A]"
-        >
-          <option value="">No tournament filter (Global)</option>
-          {tournaments.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name} ({t.format} • {t.status})
-            </option>
-          ))}
-        </select>
+      {/* Auction-style Tabs & Top Action Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab("players")}
+            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+              activeTab === "players"
+                ? "bg-[#2563EB] text-white"
+                : "border border-slate-200 bg-[#F8FAFC] text-[#0F172A] hover:bg-slate-100"
+            }`}
+          >
+            <UserCircle className="h-4 w-4" />
+            Players ({players.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("teams")}
+            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-bold transition ${
+              activeTab === "teams"
+                ? "bg-[#2563EB] text-white"
+                : "border border-slate-200 bg-[#F8FAFC] text-[#0F172A] hover:bg-slate-100"
+            }`}
+          >
+            <Users className="h-4 w-4" />
+            Teams ({teams.length})
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {tournaments.length > 0 ? (
+            <select
+              aria-label="Tournament context"
+              value={selectedTid}
+              onChange={(e) => setSelectedTid(e.target.value)}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-[#0F172A]"
+            >
+              {tournaments.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          ) : null}
+
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-[#0F172A] hover:border-[#2563EB]"
+          >
+            <DownloadCloud className="h-3.5 w-3.5 text-[#2563EB]" />
+            Import Auction Data
+          </button>
+
+          {activeTab === "players" ? (
+            <button
+              type="button"
+              onClick={openAddPlayer}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Player
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={openAddTeam}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Team
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <form
-          onSubmit={handleCreateTeam}
-          className="space-y-3 rounded-xl border border-slate-200 bg-white p-5"
-        >
-          <h2 className="flex items-center gap-2 text-sm font-bold text-[#0F172A]">
-            <Users className="h-4 w-4 text-[#2563EB]" />
-            Create &amp; Enroll Team
-          </h2>
-          <input
-            required
-            placeholder="Team name (e.g. Metro Strikers)"
-            value={teamName}
-            onChange={(e) => setTeamName(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
-          />
-          <div className="grid grid-cols-2 gap-2">
-            <input
-              required
-              maxLength={5}
-              placeholder="Code (STR)"
-              value={teamCode}
-              onChange={(e) => setTeamCode(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
-            />
-            <input
-              type="color"
-              aria-label="Team Primary Color"
-              value={primaryColor}
-              onChange={(e) => setPrimaryColor(e.target.value)}
-              className="h-9 w-full rounded-lg border border-slate-300 bg-white p-1"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={busyAction === "create_team"}
-            className="w-full rounded-lg bg-[#2563EB] py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-          >
-            {busyAction === "create_team" ? "Creating Team..." : "Create Team"}
-          </button>
-        </form>
-
-        <form
-          onSubmit={handleAddPlayers}
-          className="space-y-3 rounded-xl border border-slate-200 bg-white p-5"
-        >
-          <h2 className="flex items-center gap-2 text-sm font-bold text-[#0F172A]">
-            <UserPlus className="h-4 w-4 text-[#16A34A]" />
-            Bulk / Single Squad Add
-          </h2>
-          <select
-            value={selectedTeamId}
-            onChange={(e) => setSelectedTeamId(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
-          >
-            {teams.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name} ({t.shortCode})
-              </option>
-            ))}
-          </select>
-          <textarea
-            required
-            rows={2}
-            placeholder="Comma or newline separated names (e.g. Aarav Sharma, Rohan Verma)"
-            value={playerNamesBulk}
-            onChange={(e) => setPlayerNamesBulk(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
-          />
-          <select
-            value={playerRole}
-            onChange={(e) =>
-              setPlayerRole(
-                e.target.value as "batter" | "bowler" | "all_rounder" | "wicketkeeper_batter",
-              )
-            }
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
-          >
-            <option value="all_rounder">All-Rounder</option>
-            <option value="batter">Batter</option>
-            <option value="bowler">Bowler</option>
-            <option value="wicketkeeper_batter">Wicketkeeper-Batter</option>
-          </select>
-          <button
-            type="submit"
-            disabled={busyAction === "add_players"}
-            className="w-full rounded-lg bg-[#2563EB] py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-          >
-            {busyAction === "add_players" ? "Adding Players..." : "Add Player(s)"}
-          </button>
-        </form>
-
-        <form
-          onSubmit={handleUpload}
-          className="space-y-3 rounded-xl border border-slate-200 bg-white p-5"
-        >
-          <h2 className="flex items-center gap-2 text-sm font-bold text-[#0F172A]">
-            <Upload className="h-4 w-4 text-[#D97706]" />
-            Upload Crest / Photo
-          </h2>
-          <select
-            value={uploadType}
-            onChange={(e) => {
-              const next = e.target.value as "team_logo" | "player_photo";
-              setUploadType(next);
-              setUploadEntityId(
-                next === "team_logo" ? (teams[0]?.id ?? "") : (players[0]?.id ?? ""),
+      {/* Search + Team Filter Pills */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        {activeTab === "players" ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setTeamFilter("all")}
+              className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                teamFilter === "all"
+                  ? "border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]"
+                  : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+              }`}
+            >
+              All ({players.length})
+            </button>
+            {teams.map((t) => {
+              const cnt = players.filter((p) => p.teamId === t.id).length;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setTeamFilter(t.id)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                    teamFilter === t.id
+                      ? "border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]"
+                      : "border-slate-200 bg-white text-[#0F172A] hover:border-slate-300"
+                  }`}
+                >
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: t.primaryColor }}
+                  />
+                  {t.name} ({cnt})
+                </button>
               );
-            }}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
-          >
-            <option value="team_logo">Team Crest</option>
-            <option value="player_photo">Player Headshot</option>
-          </select>
-          <select
-            value={uploadEntityId}
-            onChange={(e) => setUploadEntityId(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-[#0F172A]"
-          >
-            {(uploadType === "team_logo" ? teams : players).map((item) => (
-              <option key={item.id} value={item.id}>
-                {"shortCode" in item ? `${item.name} (${item.shortCode})` : item.fullName}
-              </option>
-            ))}
-          </select>
-          <input
-            type="file"
-            accept="image/webp,image/png,image/jpeg,image/avif"
-            onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
-            className="w-full rounded-lg border border-slate-300 bg-[#F8FAFC] px-3 py-1.5 text-xs text-[#0F172A]"
-          />
-          <button
-            type="submit"
-            disabled={busyAction === "upload" || !uploadFile || !uploadEntityId}
-            className="w-full rounded-lg bg-[#2563EB] py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-          >
-            {busyAction === "upload" ? "Uploading..." : "Upload Asset"}
-          </button>
-        </form>
-      </div>
+            })}
+          </div>
+        ) : (
+          <div className="text-xs font-medium text-slate-500">
+            Showing {filteredTeams.length} team(s)
+          </div>
+        )}
 
-      {/* Directory Search & Lists */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
-          <h2 className="text-sm font-bold text-[#0F172A]">
-            Directory ({filteredTeams.length} Teams • {filteredPlayers.length} Players)
-          </h2>
+        <div className="relative w-full sm:w-64 shrink-0">
+          <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
           <input
             type="search"
-            value={filterQuery}
-            onChange={(e) => setFilterQuery(e.target.value)}
-            placeholder="Filter teams or players..."
-            className="w-full rounded-lg border border-slate-300 bg-[#F8FAFC] px-3 py-1.5 text-xs text-[#0F172A] sm:w-64"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={activeTab === "players" ? "Search players..." : "Search teams..."}
+            className="w-full rounded-lg border border-slate-300 bg-white py-2 pl-8 pr-3 text-xs text-[#0F172A]"
           />
         </div>
+      </div>
 
-        <div className="mt-4 grid gap-6 lg:grid-cols-2">
-          <div>
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Teams
-            </h3>
-            <div className="mt-2 divide-y divide-slate-100">
-              {filteredTeams.map((t) => (
-                <div key={t.id} className="flex items-center justify-between py-2 text-xs">
-                  <div className="flex items-center gap-2.5">
-                    {t.logoUrl ? (
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <img
-                        src={t.logoUrl}
-                        alt={t.shortCode}
-                        className="h-6 w-6 rounded-full border border-slate-200 object-cover"
-                      />
-                    ) : (
-                      <span
-                        className="h-3.5 w-3.5 rounded-full"
-                        style={{ backgroundColor: t.primaryColor }}
-                      />
-                    )}
-                    <span className="font-semibold text-[#0F172A]">{t.name}</span>
-                  </div>
-                  <span className="rounded bg-slate-100 px-2 py-0.5 font-mono font-semibold text-slate-700">
-                    {t.shortCode}
-                  </span>
-                </div>
-              ))}
-              {filteredTeams.length === 0 ? (
-                <p className="py-4 text-xs text-slate-500">No teams match your search.</p>
-              ) : null}
-            </div>
-          </div>
-
-          <div>
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Registered Players
-            </h3>
-            <div className="mt-2 max-h-64 divide-y divide-slate-100 overflow-y-auto">
-              {filteredPlayers.map((p) => (
-                <div key={p.id} className="flex items-center justify-between py-2 text-xs">
-                  <div className="flex items-center gap-2">
-                    {p.photoUrl ? (
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <img
-                        src={p.photoUrl}
-                        alt={p.displayName}
-                        className="h-5 w-5 rounded-full border border-slate-200 object-cover"
-                      />
-                    ) : null}
-                    <span className="font-medium text-[#0F172A]">{p.fullName}</span>
-                  </div>
-                  <span className="rounded bg-[#EFF6FF] px-2 py-0.5 text-[11px] font-medium text-[#2563EB]">
-                    {p.playingRole.replace(/_/g, " ")}
-                  </span>
-                </div>
-              ))}
-              {filteredPlayers.length === 0 ? (
-                <p className="py-4 text-xs text-slate-500">No players match your search.</p>
-              ) : null}
-            </div>
+      {/* PLAYERS TAB */}
+      {activeTab === "players" ? (
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-[#F8FAFC] text-slate-500">
+                  <th className="py-3 pl-4 pr-2 font-semibold">#</th>
+                  <th className="py-3 px-3 font-semibold">Player</th>
+                  <th className="py-3 px-3 font-semibold">Role</th>
+                  <th className="py-3 px-3 font-semibold">Team</th>
+                  <th className="py-3 pl-3 pr-4 text-right font-semibold">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredPlayers.map((p, idx) => {
+                  const tm = p.teamId ? teamMap.get(p.teamId) : null;
+                  return (
+                    <tr key={p.id} className="hover:bg-[#F8FAFC]">
+                      <td className="py-2.5 pl-4 pr-2 text-slate-400">{idx + 1}</td>
+                      <td className="py-2.5 px-3">
+                        <div className="flex items-center gap-2.5">
+                          {p.photoUrl ? (
+                            /* eslint-disable-next-line @next/next/no-img-element */
+                            <img
+                              src={p.photoUrl}
+                              alt={p.fullName}
+                              className="h-9 w-9 shrink-0 rounded-full border border-slate-200 object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[11px] font-bold text-slate-500">
+                              {p.fullName.slice(0, 2).toUpperCase()}
+                            </div>
+                          )}
+                          <span className="font-bold text-[#0F172A]">{p.fullName}</span>
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <span className="rounded-md bg-[#EFF6FF] px-2 py-0.5 font-semibold text-[#2563EB]">
+                          {ROLE_LABELS[p.playingRole] ?? p.playingRole}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        {tm ? (
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-[#0F172A]">
+                            <span
+                              className="h-2.5 w-2.5 rounded-full"
+                              style={{ backgroundColor: tm.primaryColor }}
+                            />
+                            {tm.name}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">Unassigned</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 pl-3 pr-4 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditPlayer(p)}
+                            title="Edit player"
+                            className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-600 hover:border-[#2563EB] hover:text-[#2563EB]"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeletePlayer(p)}
+                            title="Remove player"
+                            className="rounded-md border border-red-200 bg-[#FEF2F2] p-1.5 text-[#DC2626] hover:bg-red-100"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {filteredPlayers.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="py-10 text-center text-xs text-slate-500">
+                      No players found. Use &ldquo;Import Auction Data&rdquo; or &ldquo;Add Player&rdquo;.
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
           </div>
         </div>
-      </div>
+      ) : (
+        /* TEAMS TAB */
+        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+          {filteredTeams.map((t) => {
+            const squad = players.filter((p) => p.teamId === t.id);
+            return (
+              <div
+                key={t.id}
+                className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-4"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-3">
+                      {t.logoUrl ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={t.logoUrl}
+                          alt={t.name}
+                          className="h-12 w-12 shrink-0 rounded-full border border-slate-200 object-cover"
+                        />
+                      ) : (
+                        <span
+                          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+                          style={{ backgroundColor: t.primaryColor }}
+                        >
+                          {t.shortCode}
+                        </span>
+                      )}
+                      <div>
+                        <h3 className="text-sm font-bold text-[#0F172A]">{t.name}</h3>
+                        <span className="text-[11px] font-semibold text-slate-500">
+                          {t.shortCode} • {squad.length} Players
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openEditTeam(t)}
+                        className="rounded border border-slate-200 p-1 text-slate-500 hover:border-[#2563EB] hover:text-[#2563EB]"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTeam(t)}
+                        className="rounded border border-red-200 bg-[#FEF2F2] p-1 text-[#DC2626] hover:bg-red-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {squad.map((sp) => (
+                      <button
+                        key={sp.id}
+                        type="button"
+                        onClick={() => openEditPlayer(sp)}
+                        className="rounded-md border border-slate-200 bg-[#F8FAFC] px-2 py-0.5 text-[11px] font-medium text-[#0F172A] hover:border-[#2563EB]"
+                      >
+                        {sp.displayName}
+                      </button>
+                    ))}
+                    {squad.length === 0 ? (
+                      <span className="text-[11px] text-slate-400">No squad players yet</span>
+                    ) : null}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTeamFilter(t.id);
+                    setActiveTab("players");
+                  }}
+                  className="mt-4 w-full rounded-lg border border-slate-200 bg-[#F8FAFC] py-1.5 text-xs font-semibold text-[#0F172A] hover:border-[#2563EB] hover:text-[#2563EB]"
+                >
+                  View Squad →
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* PLAYER SLIDE-OVER DRAWER (AUCTION STYLE) */}
+      {playerDrawerOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-xs"
+          onClick={() => setPlayerDrawerOpen(false)}
+        >
+          <div
+            className="h-full w-full max-w-md overflow-y-auto bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+              <h3 className="text-base font-bold text-[#0F172A]">
+                {editingPlayer ? "Edit Player" : "Add Player"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPlayerDrawerOpen(false)}
+                className="text-slate-500 hover:text-[#0F172A]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSavePlayer} className="mt-5 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-[#0F172A]">Player Name *</label>
+                <input
+                  required
+                  value={pName}
+                  onChange={(e) => setPName(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-[#0F172A]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#0F172A]">Role</label>
+                <select
+                  value={pRole}
+                  onChange={(e) =>
+                    setPRole(
+                      e.target.value as
+                        | "batter"
+                        | "bowler"
+                        | "all_rounder"
+                        | "wicketkeeper_batter",
+                    )
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-[#0F172A]"
+                >
+                  <option value="batter">Batsman</option>
+                  <option value="bowler">Bowler</option>
+                  <option value="all_rounder">All-rounder</option>
+                  <option value="wicketkeeper_batter">Wicketkeeper</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#0F172A]">Team</label>
+                <select
+                  value={pTeamId}
+                  onChange={(e) => setPTeamId(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-[#0F172A]"
+                >
+                  <option value="">Unassigned</option>
+                  {teams.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name} ({t.shortCode})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#0F172A]">Player Photo</label>
+                {pPhotoUrl ? (
+                  <div className="mt-2 flex items-center gap-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={pPhotoUrl}
+                      alt="Preview"
+                      className="h-14 w-14 rounded-lg border border-slate-200 object-cover"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPPhotoUrl("");
+                        setPPhotoFile(null);
+                      }}
+                      className="text-xs font-semibold text-[#DC2626] hover:underline"
+                    >
+                      Clear Photo
+                    </button>
+                  </div>
+                ) : null}
+                <label className="mt-2 inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-xs font-semibold text-[#0F172A] hover:border-[#2563EB]">
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>{pPhotoFile ? pPhotoFile.name : "Upload Photo"}</span>
+                  <input
+                    type="file"
+                    accept="image/webp,image/png,image/jpeg,image/avif"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) {
+                        setPPhotoFile(f);
+                        setPPhotoUrl(URL.createObjectURL(f));
+                      }
+                    }}
+                  />
+                </label>
+                <input
+                  type="url"
+                  placeholder="Or paste photo URL..."
+                  value={pPhotoFile ? "" : pPhotoUrl}
+                  onChange={(e) => {
+                    setPPhotoFile(null);
+                    setPPhotoUrl(e.target.value);
+                  }}
+                  className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-[#0F172A]"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full rounded-lg bg-[#2563EB] py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                {busy ? "Saving..." : editingPlayer ? "Save Player" : "Add Player"}
+              </button>
+            </form>
+          </div>
+        </div>
+      ) : null}
+
+      {/* TEAM SLIDE-OVER DRAWER */}
+      {teamDrawerOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-xs"
+          onClick={() => setTeamDrawerOpen(false)}
+        >
+          <div
+            className="h-full w-full max-w-md overflow-y-auto bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+              <h3 className="text-base font-bold text-[#0F172A]">
+                {editingTeam ? "Edit Team" : "Add Team"}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setTeamDrawerOpen(false)}
+                className="text-slate-500 hover:text-[#0F172A]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveTeam} className="mt-5 space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-[#0F172A]">Team Name *</label>
+                <input
+                  required
+                  value={tName}
+                  onChange={(e) => setTName(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-[#0F172A]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-[#0F172A]">
+                    Short Code *
+                  </label>
+                  <input
+                    required
+                    maxLength={5}
+                    value={tCode}
+                    onChange={(e) => setTCode(e.target.value.toUpperCase())}
+                    className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-[#0F172A]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#0F172A]">Brand Color</label>
+                  <input
+                    type="color"
+                    value={tColor}
+                    onChange={(e) => setTColor(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 p-1"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#0F172A]">Team Logo</label>
+                <label className="mt-2 inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-xs font-semibold text-[#0F172A] hover:border-[#2563EB]">
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>{tLogoFile ? tLogoFile.name : "Upload Logo"}</span>
+                  <input
+                    type="file"
+                    accept="image/webp,image/png,image/jpeg,image/avif"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) {
+                        setTLogoFile(f);
+                        setTLogoUrl(URL.createObjectURL(f));
+                      }
+                    }}
+                  />
+                </label>
+                <input
+                  type="url"
+                  placeholder="Or paste logo URL..."
+                  value={tLogoFile ? "" : tLogoUrl}
+                  onChange={(e) => {
+                    setTLogoFile(null);
+                    setTLogoUrl(e.target.value);
+                  }}
+                  className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-[#0F172A]"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full rounded-lg bg-[#2563EB] py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                {busy ? "Saving..." : editingTeam ? "Save Team" : "Create Team"}
+              </button>
+            </form>
+          </div>
+        </div>
+      ) : null}
+
+      {/* IMPORT FROM AUCTION MODAL */}
+      {importOpen ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs"
+          onClick={() => setImportOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-base font-bold text-[#0F172A]">Import from Auction Data</h3>
+              <button
+                type="button"
+                onClick={() => setImportOpen(false)}
+                className="text-slate-500 hover:text-[#0F172A]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleAuctionImport} className="mt-4 space-y-4">
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: "tcl_auction", label: "TCL 2026 Official" },
+                    { id: "csv", label: "Paste CSV" },
+                    { id: "json_sheets", label: "Auction JSON" },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setImportMode(m.id)}
+                    className={`rounded-lg border py-2 text-xs font-bold ${
+                      importMode === m.id
+                        ? "border-[#2563EB] bg-[#EFF6FF] text-[#2563EB]"
+                        : "border-slate-200 bg-white text-slate-600"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              {importMode === "tcl_auction" ? (
+                <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4 text-xs text-slate-700">
+                  Imports all <strong>8 official auction franchises</strong> (Fakhri Club, Fakhri Fighters, Flying Eagles, Game Swingers, Merchant Blasters, Noble Challengers, Raj Royals, Umrali Dynamites) and their <strong>64 sold players + photos</strong> cleanly, removing any extra/unneeded players.
+                </div>
+              ) : null}
+
+              {importMode === "csv" ? (
+                <div className="space-y-2">
+                  <select
+                    value={csvTeamId}
+                    onChange={(e) => setCsvTeamId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                  >
+                    <option value="">Detect team from 3rd CSV column</option>
+                    {teams.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        Assign all to: {t.name}
+                      </option>
+                    ))}
+                  </select>
+                  <textarea
+                    required
+                    rows={5}
+                    placeholder="Player Name, Role, Team Name (one per line)"
+                    value={csvText}
+                    onChange={(e) => setCsvText(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 p-3 font-mono text-xs"
+                  />
+                </div>
+              ) : null}
+
+              {importMode === "json_sheets" ? (
+                <textarea
+                  required
+                  rows={5}
+                  placeholder='Paste saved_auction_sheets JSON ({ "teams": [...] })'
+                  value={jsonText}
+                  onChange={(e) => setJsonText(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 p-3 font-mono text-xs"
+                />
+              ) : null}
+
+              {importMode !== "csv" ? (
+                <label className="flex items-center gap-2 text-xs font-semibold text-[#DC2626]">
+                  <input
+                    type="checkbox"
+                    checked={replaceExisting}
+                    onChange={(e) => setReplaceExisting(e.target.checked)}
+                  />
+                  Remove all existing test teams &amp; extra players before importing
+                </label>
+              ) : null}
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full rounded-lg bg-[#2563EB] py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+              >
+                {busy ? "Importing..." : "Run Import"}
+              </button>
+            </form>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
