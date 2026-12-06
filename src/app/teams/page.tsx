@@ -65,6 +65,8 @@ export default async function TeamsPage({
         displayName: players.displayName,
         playingRole: players.playingRole,
         photoUrl: mediaAssets.blobUrl,
+        careerStatsJson: players.careerStatsJson,
+        auctionSoldPrice: players.auctionSoldPrice,
       })
       .from(players)
       .leftJoin(mediaAssets, eq(players.photoAssetId, mediaAssets.id))

@@ -31,6 +31,8 @@ const createPlayerSchema = z.object({
   jerseyNumber: z.number().int().min(0).max(999).nullable().optional(),
   nationality: z.string().max(60).nullable().optional(),
   photoUrl: z.string().url().max(1000).nullable().optional(),
+  careerStatsJson: z.record(z.string(), z.union([z.string(), z.number(), z.null()])).nullable().optional(),
+  auctionSoldPrice: z.number().int().min(0).nullable().optional(),
   tournamentId: z.string().uuid().optional(),
   teamId: z.string().uuid().optional(),
   squadRole: z.enum(["captain", "vice_captain", "wicketkeeper", "player"]).default("player"),
@@ -44,6 +46,8 @@ const updatePlayerSchema = z.object({
     .enum(["batter", "bowler", "all_rounder", "wicketkeeper_batter"])
     .optional(),
   photoUrl: z.string().url().max(1000).nullable().optional(),
+  careerStatsJson: z.record(z.string(), z.union([z.string(), z.number(), z.null()])).nullable().optional(),
+  auctionSoldPrice: z.number().int().min(0).nullable().optional(),
   tournamentId: z.string().uuid().optional(),
   teamId: z.string().uuid().nullable().optional(),
   squadRole: z.enum(["captain", "vice_captain", "wicketkeeper", "player"]).optional(),
@@ -65,6 +69,8 @@ export async function GET(request: Request) {
         playingRole: players.playingRole,
         jerseyNumber: players.jerseyNumber,
         nationality: players.nationality,
+        careerStatsJson: players.careerStatsJson,
+        auctionSoldPrice: players.auctionSoldPrice,
         photoUrl: mediaAssets.blobUrl,
       })
       .from(players)
@@ -129,6 +135,8 @@ export async function POST(request: Request) {
           playingRole: body.playingRole,
           jerseyNumber: body.jerseyNumber ?? null,
           nationality: body.nationality?.trim() ?? null,
+          careerStatsJson: body.careerStatsJson ?? null,
+          auctionSoldPrice: body.auctionSoldPrice ?? null,
           photoAssetId,
         })
         .returning();
@@ -218,6 +226,12 @@ export async function PATCH(request: Request) {
           ...(body.fullName ? { fullName: body.fullName.trim() } : {}),
           ...(body.displayName ? { displayName: body.displayName.trim() } : {}),
           ...(body.playingRole ? { playingRole: body.playingRole } : {}),
+          ...(body.careerStatsJson !== undefined
+            ? { careerStatsJson: body.careerStatsJson }
+            : {}),
+          ...(body.auctionSoldPrice !== undefined
+            ? { auctionSoldPrice: body.auctionSoldPrice }
+            : {}),
           ...(nextPhotoAssetId !== undefined ? { photoAssetId: nextPhotoAssetId } : {}),
           updatedAt: new Date(),
         })

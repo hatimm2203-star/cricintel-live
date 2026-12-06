@@ -77,6 +77,8 @@ const importSchema = z.discriminatedUnion("mode", [
               name: z.string().min(2),
               role: z.string().optional(),
               photo_url: z.string().nullable().optional(),
+              sold_price: z.number().nullable().optional(),
+              stats: z.record(z.string(), z.union([z.string(), z.number(), z.null()])).nullable().optional(),
             }),
           ),
         }),
@@ -239,6 +241,8 @@ export async function POST(request: Request) {
                   name: p.name,
                   playingRole: p.playingRole,
                   photoUrl: p.photoUrl,
+                  soldPrice: p.soldPrice,
+                  stats: p.stats,
                 }),
               ),
             }))
@@ -254,6 +258,8 @@ export async function POST(request: Request) {
                 name: p.name.trim(),
                 playingRole: mapAuctionRole(p.role),
                 photoUrl: p.photo_url ?? null,
+                soldPrice: typeof p.sold_price === "number" ? p.sold_price : null,
+                stats: p.stats && Object.keys(p.stats).length > 0 ? p.stats : null,
               })),
             }));
 
@@ -370,6 +376,8 @@ export async function POST(request: Request) {
                   displayName: p.name.slice(0, 40),
                   playingRole: p.playingRole,
                   photoAssetId: photoAssetByIndex.get(idx) ?? null,
+                  careerStatsJson: p.stats ?? null,
+                  auctionSoldPrice: p.soldPrice ?? null,
                 })),
               )
               .returning({ id: players.id })

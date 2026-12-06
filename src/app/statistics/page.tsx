@@ -44,7 +44,14 @@ export default async function StatisticsAdminPage({
   const [tournamentRows, teamRows, playerRows] = await Promise.all([
     db.select().from(tournaments).orderBy(desc(tournaments.createdAt)).limit(25),
     db.select({ id: teams.id, name: teams.name, shortCode: teams.shortCode }).from(teams),
-    db.select({ id: players.id, displayName: players.displayName }).from(players),
+    db
+      .select({
+        id: players.id,
+        displayName: players.displayName,
+        playingRole: players.playingRole,
+        careerStatsJson: players.careerStatsJson,
+      })
+      .from(players),
   ]);
 
   const activeTournament =
@@ -147,6 +154,29 @@ export default async function StatisticsAdminPage({
     }
   }
   const sortedZones = Array.from(zoneTotals.entries()).sort((a, b) => b[1] - a[1]);
+
+  function numStat(stats: Record<string, string | number | null> | null | undefined, key: string): number {
+    const raw = stats?.[key];
+    if (raw === null || raw === undefined || raw === "") return 0;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  const playersWithCareerStats = playerRows.filter(
+    (p) => p.careerStatsJson && Object.keys(p.careerStatsJson).length > 0,
+  );
+  const careerBatLeaders = [...playersWithCareerStats]
+    .filter((p) => numStat(p.careerStatsJson, "runs") > 0)
+    .sort((a, b) => numStat(b.careerStatsJson, "runs") - numStat(a.careerStatsJson, "runs"))
+    .slice(0, 8);
+  const careerBowlLeaders = [...playersWithCareerStats]
+    .filter((p) => numStat(p.careerStatsJson, "wickets") > 0)
+    .sort((a, b) => {
+      const wDiff = numStat(b.careerStatsJson, "wickets") - numStat(a.careerStatsJson, "wickets");
+      if (wDiff !== 0) return wDiff;
+      return numStat(a.careerStatsJson, "economy") - numStat(b.careerStatsJson, "economy");
+    })
+    .slice(0, 8);
 
   return (
     <AdminShell
@@ -320,6 +350,93 @@ export default async function StatisticsAdminPage({
                   Record deliveries with shot zones in Live Control to view zone distribution.
                 </p>
               ) : null}
+            </div>
+          </div>
+        </section>
+
+        {/* Auction Career Baseline Stats */}
+        <section className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-[#0F172A]">
+                Auction Career Leaders (Baseline Stats)
+              </h2>
+              <p className="text-xs text-slate-500">
+                Historical stats imported from player auction records ({playersWithCareerStats.length}{" "}
+                player(s) with stats).
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
+              <h3 className="text-xs font-bold uppercase tracking-wide text-[#0F172A]">
+                Career Run-Scorers
+              </h3>
+              <div className="mt-3 space-y-2 text-xs">
+                {careerBatLeaders.map((p, idx) => {
+                  const s = p.careerStatsJson;
+                  return (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between rounded-lg border border-slate-100 bg-white px-3 py-2"
+                    >
+                      <div>
+                        <div className="font-semibold text-[#0F172A]">
+                          {idx + 1}. {p.displayName}
+                        </div>
+                        <div className="text-slate-500">
+                          {String(s?.matches ?? "—")} M • SR {String(s?.strike_rate ?? "—")} • HS{" "}
+                          {String(s?.highest_score ?? "—")}
+                        </div>
+                      </div>
+                      <span className="text-sm font-bold text-[#2563EB]">
+                        {String(s?.runs ?? 0)}
+                      </span>
+                    </div>
+                  );
+                })}
+                {careerBatLeaders.length === 0 ? (
+                  <p className="py-3 text-xs text-slate-500">
+                    No auction career batting stats imported yet.
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
+              <h3 className="text-xs font-bold uppercase tracking-wide text-[#0F172A]">
+                Career Wicket-Takers
+              </h3>
+              <div className="mt-3 space-y-2 text-xs">
+                {careerBowlLeaders.map((p, idx) => {
+                  const s = p.careerStatsJson;
+                  return (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between rounded-lg border border-slate-100 bg-white px-3 py-2"
+                    >
+                      <div>
+                        <div className="font-semibold text-[#0F172A]">
+                          {idx + 1}. {p.displayName}
+                        </div>
+                        <div className="text-slate-500">
+                          {String(s?.matches ?? "—")} M • Econ {String(s?.economy ?? "—")} • Best{" "}
+                          {String(s?.best_bowling ?? "—")}
+                        </div>
+                      </div>
+                      <span className="text-sm font-bold text-[#DC2626]">
+                        {String(s?.wickets ?? 0)} wkts
+                      </span>
+                    </div>
+                  );
+                })}
+                {careerBowlLeaders.length === 0 ? (
+                  <p className="py-3 text-xs text-slate-500">
+                    No auction career bowling stats imported yet.
+                  </p>
+                ) : null}
+              </div>
             </div>
           </div>
         </section>

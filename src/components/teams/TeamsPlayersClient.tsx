@@ -29,6 +29,13 @@ interface TeamRow {
   logoUrl?: string | null;
 }
 
+type CareerStats = Record<string, string | number | null>;
+
+function statStr(stats: CareerStats | null | undefined, key: string): string {
+  const val = stats?.[key];
+  return val === null || val === undefined ? "" : String(val).trim();
+}
+
 interface PlayerRow {
   id: string;
   fullName: string;
@@ -36,6 +43,8 @@ interface PlayerRow {
   playingRole: string;
   photoUrl?: string | null;
   teamId?: string | null;
+  careerStatsJson?: CareerStats | null;
+  auctionSoldPrice?: number | null;
 }
 
 const ROLE_LABELS: Record<string, string> = {
@@ -78,6 +87,13 @@ export function TeamsPlayersClient({
   const [pTeamId, setPTeamId] = useState<string>(initialTeams[0]?.id ?? "");
   const [pPhotoUrl, setPPhotoUrl] = useState("");
   const [pPhotoFile, setPPhotoFile] = useState<File | null>(null);
+  const [pMatches, setPMatches] = useState("");
+  const [pRuns, setPRuns] = useState("");
+  const [pStrikeRate, setPStrikeRate] = useState("");
+  const [pHighestScore, setPHighestScore] = useState("");
+  const [pWickets, setPWickets] = useState("");
+  const [pEconomy, setPEconomy] = useState("");
+  const [pBestBowling, setPBestBowling] = useState("");
 
   // Add/Edit Team Drawer state
   const [teamDrawerOpen, setTeamDrawerOpen] = useState(false);
@@ -121,6 +137,16 @@ export function TeamsPlayersClient({
     return t.name.toLowerCase().includes(q) || t.shortCode.toLowerCase().includes(q);
   });
 
+  function resetPlayerStatsForm(stats?: CareerStats | null) {
+    setPMatches(statStr(stats, "matches"));
+    setPRuns(statStr(stats, "runs"));
+    setPStrikeRate(statStr(stats, "strike_rate"));
+    setPHighestScore(statStr(stats, "highest_score"));
+    setPWickets(statStr(stats, "wickets"));
+    setPEconomy(statStr(stats, "economy"));
+    setPBestBowling(statStr(stats, "best_bowling"));
+  }
+
   function openAddPlayer() {
     setEditingPlayer(null);
     setPName("");
@@ -128,6 +154,7 @@ export function TeamsPlayersClient({
     setPTeamId(teamFilter !== "all" && teamFilter !== "unassigned" ? teamFilter : (teams[0]?.id ?? ""));
     setPPhotoUrl("");
     setPPhotoFile(null);
+    resetPlayerStatsForm(null);
     setPlayerDrawerOpen(true);
   }
 
@@ -141,6 +168,7 @@ export function TeamsPlayersClient({
     setPTeamId(p.teamId ?? "");
     setPPhotoUrl(p.photoUrl ?? "");
     setPPhotoFile(null);
+    resetPlayerStatsForm(p.careerStatsJson);
     setPlayerDrawerOpen(true);
   }
 
@@ -195,6 +223,24 @@ export function TeamsPlayersClient({
     setNotice(null);
     try {
       const cleanUrl = pPhotoUrl.trim() || null;
+      const statsDraft: CareerStats = {};
+      const statEntries: Array<[string, string]> = [
+        ["matches", pMatches],
+        ["runs", pRuns],
+        ["strike_rate", pStrikeRate],
+        ["highest_score", pHighestScore],
+        ["wickets", pWickets],
+        ["economy", pEconomy],
+        ["best_bowling", pBestBowling],
+      ];
+      for (const [k, raw] of statEntries) {
+        const trimmed = raw.trim();
+        if (trimmed) statsDraft[k] = trimmed;
+      }
+      const nextCareerStats: CareerStats | null =
+        Object.keys(statsDraft).length > 0
+          ? { ...(editingPlayer?.careerStatsJson ?? {}), ...statsDraft }
+          : null;
       if (editingPlayer) {
         const res = await fetch("/api/players", {
           method: "PATCH",
@@ -207,6 +253,7 @@ export function TeamsPlayersClient({
             tournamentId: selectedTid || undefined,
             teamId: pTeamId || null,
             photoUrl: pPhotoFile ? undefined : cleanUrl,
+            careerStatsJson: nextCareerStats,
           }),
         });
         const data = (await res.json()) as { player?: PlayerRow; error?: string };
@@ -228,6 +275,7 @@ export function TeamsPlayersClient({
                   playingRole: data.player!.playingRole,
                   teamId: pTeamId || null,
                   photoUrl: finalPhoto,
+                  careerStatsJson: data.player!.careerStatsJson ?? nextCareerStats,
                 }
               : row,
           ),
@@ -244,6 +292,7 @@ export function TeamsPlayersClient({
             tournamentId: selectedTid || undefined,
             teamId: pTeamId || undefined,
             photoUrl: pPhotoFile ? null : cleanUrl,
+            careerStatsJson: nextCareerStats,
           }),
         });
         const data = (await res.json()) as { player?: PlayerRow; error?: string };
@@ -256,7 +305,12 @@ export function TeamsPlayersClient({
           finalPhoto = await uploadAssetFile(pPhotoFile, "player_photo", data.player.id);
         }
         setPlayers((prev) => [
-          { ...data.player!, teamId: pTeamId || null, photoUrl: finalPhoto },
+          {
+            ...data.player!,
+            teamId: pTeamId || null,
+            photoUrl: finalPhoto,
+            careerStatsJson: data.player!.careerStatsJson ?? nextCareerStats,
+          },
           ...prev,
         ]);
         setNotice(`Added ${data.player.fullName}`);
@@ -591,6 +645,7 @@ export function TeamsPlayersClient({
                   <th className="py-3 px-3 font-semibold">Player</th>
                   <th className="py-3 px-3 font-semibold">Role</th>
                   <th className="py-3 px-3 font-semibold">Team</th>
+                  <th className="py-3 px-3 font-semibold">Career Stats</th>
                   <th className="py-3 pl-3 pr-4 text-right font-semibold">Actions</th>
                 </tr>
               </thead>
@@ -635,6 +690,51 @@ export function TeamsPlayersClient({
                           <span className="text-slate-400">Unassigned</span>
                         )}
                       </td>
+                      <td className="py-2.5 px-3">
+                        {p.careerStatsJson && Object.keys(p.careerStatsJson).length > 0 ? (
+                          <div className="space-y-0.5 text-[11px] leading-tight">
+                            <div className="font-semibold text-[#0F172A]">
+                              {[
+                                statStr(p.careerStatsJson, "matches")
+                                  ? `${statStr(p.careerStatsJson, "matches")}M`
+                                  : "",
+                                statStr(p.careerStatsJson, "runs")
+                                  ? `${statStr(p.careerStatsJson, "runs")}R`
+                                  : "",
+                                statStr(p.careerStatsJson, "strike_rate")
+                                  ? `SR ${statStr(p.careerStatsJson, "strike_rate")}`
+                                  : "",
+                                statStr(p.careerStatsJson, "highest_score")
+                                  ? `HS ${statStr(p.careerStatsJson, "highest_score")}`
+                                  : "",
+                              ]
+                                .filter(Boolean)
+                                .join(" • ") || "—"}
+                            </div>
+                            {(statStr(p.careerStatsJson, "wickets") ||
+                              statStr(p.careerStatsJson, "economy") ||
+                              statStr(p.careerStatsJson, "best_bowling")) ? (
+                              <div className="text-slate-500">
+                                {[
+                                  statStr(p.careerStatsJson, "wickets")
+                                    ? `${statStr(p.careerStatsJson, "wickets")}W`
+                                    : "",
+                                  statStr(p.careerStatsJson, "economy")
+                                    ? `Econ ${statStr(p.careerStatsJson, "economy")}`
+                                    : "",
+                                  statStr(p.careerStatsJson, "best_bowling")
+                                    ? `Best ${statStr(p.careerStatsJson, "best_bowling")}`
+                                    : "",
+                                ]
+                                  .filter(Boolean)
+                                  .join(" • ")}
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
                       <td className="py-2.5 pl-3 pr-4 text-right">
                         <div className="inline-flex items-center gap-1.5">
                           <button
@@ -660,7 +760,7 @@ export function TeamsPlayersClient({
                 })}
                 {filteredPlayers.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-10 text-center text-xs text-slate-500">
+                    <td colSpan={6} className="py-10 text-center text-xs text-slate-500">
                       No players found. Use &ldquo;Import Auction Data&rdquo; or &ldquo;Add Player&rdquo;.
                     </td>
                   </tr>
@@ -878,6 +978,83 @@ export function TeamsPlayersClient({
                 />
               </div>
 
+              <div className="rounded-lg border border-slate-200 bg-[#F8FAFC] p-3">
+                <div className="mb-2 text-xs font-bold text-[#0F172A]">
+                  Career Stats (Auction Baseline)
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600">Matches</label>
+                    <input
+                      value={pMatches}
+                      onChange={(e) => setPMatches(e.target.value)}
+                      placeholder="e.g. 12"
+                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600">Runs</label>
+                    <input
+                      value={pRuns}
+                      onChange={(e) => setPRuns(e.target.value)}
+                      placeholder="e.g. 298"
+                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600">
+                      Strike Rate
+                    </label>
+                    <input
+                      value={pStrikeRate}
+                      onChange={(e) => setPStrikeRate(e.target.value)}
+                      placeholder="e.g. 185.4"
+                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600">
+                      Highest Score
+                    </label>
+                    <input
+                      value={pHighestScore}
+                      onChange={(e) => setPHighestScore(e.target.value)}
+                      placeholder="e.g. 74*"
+                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600">Wickets</label>
+                    <input
+                      value={pWickets}
+                      onChange={(e) => setPWickets(e.target.value)}
+                      placeholder="e.g. 14"
+                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600">Economy</label>
+                    <input
+                      value={pEconomy}
+                      onChange={(e) => setPEconomy(e.target.value)}
+                      placeholder="e.g. 6.8"
+                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-[11px] font-medium text-slate-600">
+                      Best Bowling
+                    </label>
+                    <input
+                      value={pBestBowling}
+                      onChange={(e) => setPBestBowling(e.target.value)}
+                      placeholder="e.g. 4/12"
+                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                    />
+                  </div>
+                </div>
+              </div>
+
               <button
                 type="submit"
                 disabled={busy}
@@ -976,6 +1153,83 @@ export function TeamsPlayersClient({
                   }}
                   className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-[#0F172A]"
                 />
+              </div>
+
+              <div className="rounded-lg border border-slate-200 bg-[#F8FAFC] p-3">
+                <div className="mb-2 text-xs font-bold text-[#0F172A]">
+                  Career Stats (Auction Baseline)
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600">Matches</label>
+                    <input
+                      value={pMatches}
+                      onChange={(e) => setPMatches(e.target.value)}
+                      placeholder="e.g. 12"
+                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600">Runs</label>
+                    <input
+                      value={pRuns}
+                      onChange={(e) => setPRuns(e.target.value)}
+                      placeholder="e.g. 298"
+                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600">
+                      Strike Rate
+                    </label>
+                    <input
+                      value={pStrikeRate}
+                      onChange={(e) => setPStrikeRate(e.target.value)}
+                      placeholder="e.g. 185.4"
+                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600">
+                      Highest Score
+                    </label>
+                    <input
+                      value={pHighestScore}
+                      onChange={(e) => setPHighestScore(e.target.value)}
+                      placeholder="e.g. 74*"
+                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600">Wickets</label>
+                    <input
+                      value={pWickets}
+                      onChange={(e) => setPWickets(e.target.value)}
+                      placeholder="e.g. 14"
+                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600">Economy</label>
+                    <input
+                      value={pEconomy}
+                      onChange={(e) => setPEconomy(e.target.value)}
+                      placeholder="e.g. 6.8"
+                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-[11px] font-medium text-slate-600">
+                      Best Bowling
+                    </label>
+                    <input
+                      value={pBestBowling}
+                      onChange={(e) => setPBestBowling(e.target.value)}
+                      placeholder="e.g. 4/12"
+                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                    />
+                  </div>
+                </div>
               </div>
 
               <button
@@ -1087,6 +1341,83 @@ export function TeamsPlayersClient({
                   Remove all existing test teams &amp; extra players before importing
                 </label>
               ) : null}
+
+              <div className="rounded-lg border border-slate-200 bg-[#F8FAFC] p-3">
+                <div className="mb-2 text-xs font-bold text-[#0F172A]">
+                  Career Stats (Auction Baseline)
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600">Matches</label>
+                    <input
+                      value={pMatches}
+                      onChange={(e) => setPMatches(e.target.value)}
+                      placeholder="e.g. 12"
+                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600">Runs</label>
+                    <input
+                      value={pRuns}
+                      onChange={(e) => setPRuns(e.target.value)}
+                      placeholder="e.g. 298"
+                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600">
+                      Strike Rate
+                    </label>
+                    <input
+                      value={pStrikeRate}
+                      onChange={(e) => setPStrikeRate(e.target.value)}
+                      placeholder="e.g. 185.4"
+                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600">
+                      Highest Score
+                    </label>
+                    <input
+                      value={pHighestScore}
+                      onChange={(e) => setPHighestScore(e.target.value)}
+                      placeholder="e.g. 74*"
+                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600">Wickets</label>
+                    <input
+                      value={pWickets}
+                      onChange={(e) => setPWickets(e.target.value)}
+                      placeholder="e.g. 14"
+                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600">Economy</label>
+                    <input
+                      value={pEconomy}
+                      onChange={(e) => setPEconomy(e.target.value)}
+                      placeholder="e.g. 6.8"
+                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-[11px] font-medium text-slate-600">
+                      Best Bowling
+                    </label>
+                    <input
+                      value={pBestBowling}
+                      onChange={(e) => setPBestBowling(e.target.value)}
+                      placeholder="e.g. 4/12"
+                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                    />
+                  </div>
+                </div>
+              </div>
 
               <button
                 type="submit"

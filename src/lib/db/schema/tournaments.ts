@@ -146,6 +146,8 @@ export const players = pgTable(
     photoAssetId: uuid("photo_asset_id").references(() => mediaAssets.id, {
       onDelete: "set null",
     }),
+    careerStatsJson: jsonb("career_stats_json").$type<Record<string, string | number | null>>(),
+    auctionSoldPrice: integer("auction_sold_price"),
     dateOfBirth: date("date_of_birth"),
     nationality: text("nationality"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
