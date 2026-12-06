@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Ably from "ably";
 import { Radio, RefreshCw, BarChart3, ListOrdered, MessageSquare } from "lucide-react";
 import type { MatchScorecardSnapshot } from "@/lib/scoring/service";
@@ -33,6 +33,15 @@ export function MatchCenterClient({
 
   const matchId = snapshot.match.id;
   const isMatchActive = LIVE_MATCH_STATUSES.has(snapshot.match.status);
+  const lastSeqRef = useRef<number>(0);
+
+  useEffect(() => {
+    const activeInn =
+      snapshot.innings.find(
+        (i) => i.inningsNumber === snapshot.match.currentInningsNumber,
+      ) ?? snapshot.innings[snapshot.innings.length - 1];
+    lastSeqRef.current = activeInn?.lastSequenceNumber ?? 0;
+  }, [snapshot.innings, snapshot.match.currentInningsNumber]);
 
   useEffect(() => {
     if (!isMatchActive) {
@@ -48,11 +57,7 @@ export function MatchCenterClient({
       setTransportMode("polling");
       pollTimer = window.setInterval(async () => {
         try {
-          const activeInn =
-            snapshot.innings.find(
-              (i) => i.inningsNumber === snapshot.match.currentInningsNumber,
-            ) ?? snapshot.innings[snapshot.innings.length - 1];
-          const seq = activeInn?.lastSequenceNumber ?? 0;
+          const seq = lastSeqRef.current;
           const res = await fetch(
             `/api/matches/${matchId}/live?sinceSeq=${seq}`,
           );
@@ -67,7 +72,7 @@ export function MatchCenterClient({
         } catch {
           // ignore transient poll failures
         }
-      }, 4000);
+      }, 3000);
     };
 
     const connectRealtime = async () => {
@@ -117,12 +122,7 @@ export function MatchCenterClient({
         ablyClient.close();
       }
     };
-  }, [
-    isMatchActive,
-    matchId,
-    snapshot.innings,
-    snapshot.match.currentInningsNumber,
-  ]);
+  }, [isMatchActive, matchId]);
 
   const activeInnings =
     snapshot.innings[selectedInningsIdx] ??

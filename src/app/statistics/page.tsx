@@ -1,12 +1,15 @@
 import { redirect } from "next/navigation";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { OperatorAccessDenied } from "@/components/auth/OperatorAccessDenied";
 import { AdminShell } from "@/components/layout/AdminShell";
+import { RecomputeStandingsButton } from "@/components/statistics/RecomputeStandingsButton";
 import { getDb } from "@/lib/db";
 import {
   battingScorecards,
   bowlingScorecards,
   deliveries,
+  innings,
+  matches,
   players,
   standings,
   teams,
@@ -21,7 +24,11 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export default async function StatisticsAdminPage() {
+export default async function StatisticsAdminPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tournamentId?: string }>;
+}) {
   const ctx = await getServerSessionContext();
   if (!ctx) {
     redirect("/login?next=/statistics");
@@ -31,34 +38,74 @@ export default async function StatisticsAdminPage() {
     return <OperatorAccessDenied email={ctx.user.email} />;
   }
 
+  const { tournamentId: queryTournamentId } = await searchParams;
+
   const db = getDb();
-  const [tournamentRows, teamRows, playerRows, battingRows, bowlingRows, deliveryRows] =
-    await Promise.all([
-      db.select().from(tournaments).orderBy(desc(tournaments.createdAt)).limit(5),
-      db.select({ id: teams.id, name: teams.name, shortCode: teams.shortCode }).from(teams),
-      db.select({ id: players.id, displayName: players.displayName }).from(players),
-      db.select().from(battingScorecards),
-      db.select().from(bowlingScorecards),
-      db
-        .select({
-          shotZone: deliveries.shotZone,
-          runsBatter: deliveries.runsBatter,
-          noBallReason: deliveries.noBallReason,
-        })
-        .from(deliveries)
-        .where(and(eq(deliveries.isDeleted, false))),
-    ]);
+  const [tournamentRows, teamRows, playerRows] = await Promise.all([
+    db.select().from(tournaments).orderBy(desc(tournaments.createdAt)).limit(25),
+    db.select({ id: teams.id, name: teams.name, shortCode: teams.shortCode }).from(teams),
+    db.select({ id: players.id, displayName: players.displayName }).from(players),
+  ]);
 
   const activeTournament =
-    tournamentRows.find((t) => t.status === "active") ?? tournamentRows[0] ?? null;
+    tournamentRows.find((t) => t.id === queryTournamentId) ??
+    tournamentRows.find((t) => t.status === "active") ??
+    tournamentRows[0] ??
+    null;
 
-  const standingRows = activeTournament
-    ? await db
-        .select()
-        .from(standings)
-        .where(eq(standings.tournamentId, activeTournament.id))
-        .orderBy(desc(standings.points), desc(standings.netRunRate))
+  const matchIds = activeTournament
+    ? (
+        await db
+          .select({ id: matches.id })
+          .from(matches)
+          .where(eq(matches.tournamentId, activeTournament.id))
+      ).map((m) => m.id)
     : [];
+
+  const inningsIds =
+    matchIds.length > 0
+      ? (
+          await db
+            .select({ id: innings.id })
+            .from(innings)
+            .where(inArray(innings.matchId, matchIds))
+        ).map((i) => i.id)
+      : [];
+
+  const [standingRows, battingRows, bowlingRows, deliveryRows] =
+    activeTournament
+      ? await Promise.all([
+          db
+            .select()
+            .from(standings)
+            .where(eq(standings.tournamentId, activeTournament.id))
+            .orderBy(desc(standings.points), desc(standings.netRunRate)),
+          inningsIds.length > 0
+            ? db
+                .select()
+                .from(battingScorecards)
+                .where(inArray(battingScorecards.inningsId, inningsIds))
+            : Promise.resolve([]),
+          inningsIds.length > 0
+            ? db
+                .select()
+                .from(bowlingScorecards)
+                .where(inArray(bowlingScorecards.inningsId, inningsIds))
+            : Promise.resolve([]),
+          matchIds.length > 0
+            ? db
+                .select({
+                  shotZone: deliveries.shotZone,
+                  runsBatter: deliveries.runsBatter,
+                  noBallReason: deliveries.noBallReason,
+                })
+                .from(deliveries)
+                .where(
+                  and(inArray(deliveries.matchId, matchIds), eq(deliveries.isDeleted, false)),
+                )
+            : Promise.resolve([]),
+        ])
+      : [[], [], [], []];
 
   const teamMap = new Map(teamRows.map((t) => [t.id, t]));
   const playerMap = new Map(playerRows.map((p) => [p.id, p.displayName]));
@@ -115,6 +162,37 @@ export default async function StatisticsAdminPage() {
       }
     >
       <div className="space-y-6">
+        {/* Tournament Scope Switcher + Recompute NRR */}
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-[#F8FAFC] p-4">
+          <form method="GET" action="/statistics" className="flex flex-wrap items-center gap-2">
+            <label htmlFor="stats-tournament" className="text-xs font-bold text-[#0F172A]">
+              Tournament:
+            </label>
+            <select
+              id="stats-tournament"
+              name="tournamentId"
+              defaultValue={activeTournament?.id ?? ""}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-[#0F172A]"
+            >
+              {tournamentRows.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} ({t.format} • {t.status})
+                </option>
+              ))}
+            </select>
+            <button
+              type="submit"
+              className="rounded-lg bg-[#2563EB] px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+            >
+              Load Stats
+            </button>
+          </form>
+
+          {activeTournament ? (
+            <RecomputeStandingsButton tournamentId={activeTournament.id} />
+          ) : null}
+        </section>
+
         {/* Points Table */}
         <section className="rounded-xl border border-slate-200 bg-white p-5">
           <h2 className="text-sm font-bold text-[#0F172A]">

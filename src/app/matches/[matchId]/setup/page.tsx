@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { OperatorAccessDenied } from "@/components/auth/OperatorAccessDenied";
 import { AdminShell } from "@/components/layout/AdminShell";
@@ -55,7 +55,8 @@ export default async function MatchSetupPage({
     notFound();
   }
 
-  const [homeTeamRow, awayTeamRow, squadRows, xiRows, officialRows] = await Promise.all([
+  const [homeTeamRow, awayTeamRow, squadRows, xiRows, officialRows, candidateUserRows] =
+    await Promise.all([
     db
       .select({ id: teams.id, name: teams.name, shortCode: teams.shortCode })
       .from(teams)
@@ -99,6 +100,12 @@ export default async function MatchSetupPage({
       .from(matchOfficials)
       .innerJoin(users, eq(matchOfficials.userId, users.id))
       .where(eq(matchOfficials.matchId, match.id)),
+    db
+      .select({ id: users.id, name: users.name, email: users.email })
+      .from(users)
+      .where(eq(users.isActive, true))
+      .orderBy(desc(users.createdAt))
+      .limit(100),
   ]);
 
   const hierarchy = {
@@ -173,6 +180,7 @@ export default async function MatchSetupPage({
         canSubmitHomeXi={canSubmitHomeXi}
         canSubmitAwayXi={canSubmitAwayXi}
         isSuperAdmin={isGlobalSuperAdmin(ctx.assignments)}
+        candidateUsers={canAssignOfficials ? candidateUserRows : []}
       />
     </AdminShell>
   );

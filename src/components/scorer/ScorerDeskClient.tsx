@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import Ably from "ably";
 import {
   AlertTriangle,
   ArrowLeftRight,
   Download,
   ExternalLink,
   History,
+  Pencil,
   Play,
   RefreshCw,
   Save,
@@ -15,11 +17,13 @@ import {
   WifiOff,
 } from "lucide-react";
 import {
+  formatOvers,
   NO_BALL_REASONS,
   SHOT_ZONES,
   type ExtraType,
   type WicketType,
 } from "@/lib/scoring/engine";
+import type { MatchRealtimePayload } from "@/lib/realtime/ably";
 import type { MatchScorecardSnapshot } from "@/lib/scoring/service";
 import {
   createIndexedDbOutbox,
@@ -112,6 +116,15 @@ export function ScorerDeskClient({
   const [nextBatterId, setNextBatterId] = useState("");
   const [nextBowlerId, setNextBowlerId] = useState("");
   const [corrections, setCorrections] = useState<CorrectionRecord[]>([]);
+  const [editingDeliveryId, setEditingDeliveryId] = useState<string | null>(null);
+  const [editRunsBatter, setEditRunsBatter] = useState(0);
+  const [editExtraType, setEditExtraType] = useState<ExtraType>("none");
+  const [editRunsExtras, setEditRunsExtras] = useState(0);
+  const [editIsWicket, setEditIsWicket] = useState(false);
+  const [editReason, setEditReason] = useState("Scorer ball correction");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [liveTransport, setLiveTransport] = useState<"idle" | "ably" | "polling">("idle");
+  const lastSeqRef = useRef<number>(0);
 
   // YouTube Broadcast Control state
   const [ytUrl, setYtUrl] = useState(initialSnapshot.match.youtubeLiveUrl ?? "");
@@ -252,13 +265,117 @@ export function ScorerDeskClient({
     return () => window.clearTimeout(timer);
   }, [effectiveOnline, pendingQueue.length, conflict, syncing, syncQueueNow]);
 
-  async function refreshCorrections() {
+  useEffect(() => {
+    const serverActive =
+      serverSnapshot.innings.find(
+        (i) => i.inningsNumber === serverSnapshot.match.currentInningsNumber,
+      ) ?? serverSnapshot.innings[serverSnapshot.innings.length - 1];
+    lastSeqRef.current = serverActive?.lastSequenceNumber ?? 0;
+  }, [serverSnapshot.innings, serverSnapshot.match.currentInningsNumber]);
+
+  useEffect(() => {
+    if (!effectiveOnline || pendingQueue.length > 0 || conflict || syncing) {
+      return;
+    }
+
+    let cancelled = false;
+    let pollTimer: number | null = null;
+    let ablyClient: Ably.Realtime | null = null;
+
+    const startPolling = () => {
+      if (cancelled || pollTimer !== null) return;
+      setLiveTransport("polling");
+      pollTimer = window.setInterval(async () => {
+        try {
+          const res = await fetch(`/api/matches/${matchId}/live?sinceSeq=${lastSeqRef.current}`);
+          if (!res.ok) return;
+          const data = (await res.json()) as {
+            snapshot?: MatchScorecardSnapshot;
+            hasChanges?: boolean;
+          };
+          if (data.snapshot && data.hasChanges !== false && !cancelled) {
+            setServerSnapshot(data.snapshot);
+            await outbox.saveSnapshot(matchId, data.snapshot);
+          }
+        } catch {
+          // ignore transient background poll errors
+        }
+      }, 3500);
+    };
+
+    const connectRealtime = async () => {
+      try {
+        const probe = await fetch(`/api/realtime/token?matchId=${matchId}&scope=live`);
+        if (!probe.ok) {
+          startPolling();
+          return;
+        }
+        const meta = (await probe.json()) as { enabled?: boolean };
+        if (!meta.enabled) {
+          startPolling();
+          return;
+        }
+
+        ablyClient = new Ably.Realtime({
+          authUrl: `/api/realtime/token?matchId=${matchId}&scope=live&raw=1`,
+        });
+
+        ablyClient.connection.on("connected", () => {
+          if (!cancelled) setLiveTransport("ably");
+        });
+        ablyClient.connection.on("failed", () => {
+          startPolling();
+        });
+
+        const channel = ablyClient.channels.get(`match:${matchId}:live`);
+        channel.subscribe((msg) => {
+          const payload = msg.data as MatchRealtimePayload | undefined;
+          if (payload?.snapshot && !cancelled) {
+            setServerSnapshot(payload.snapshot);
+            void outbox.saveSnapshot(matchId, payload.snapshot);
+          }
+        });
+      } catch {
+        startPolling();
+      }
+    };
+
+    void connectRealtime();
+
+    return () => {
+      cancelled = true;
+      if (pollTimer !== null) window.clearInterval(pollTimer);
+      if (ablyClient) ablyClient.close();
+    };
+  }, [effectiveOnline, pendingQueue.length, conflict, syncing, matchId, outbox]);
+
+  const refreshCorrections = useCallback(async () => {
     const res = await fetch(`/api/matches/${matchId}/corrections`);
     if (res.ok) {
       const data = (await res.json()) as { corrections: CorrectionRecord[] };
       setCorrections(data.corrections);
     }
-  }
+  }, [matchId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const res = await fetch(`/api/matches/${matchId}/corrections`);
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as { corrections: CorrectionRecord[] };
+        if (!cancelled) {
+          setCorrections(data.corrections);
+        }
+      } catch {
+        // ignore initial audit fetch errors
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [matchId]);
 
   async function handleToss() {
     setErrorMessage(null);
@@ -505,6 +622,45 @@ export function ScorerDeskClient({
     await syncQueueNow();
   }
 
+  async function handleSaveDeliveryEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeInnings || !editingDeliveryId) return;
+    setSavingEdit(true);
+    setErrorMessage(null);
+    setStatusMessage(null);
+    try {
+      const res = await fetch(`/api/matches/${matchId}/corrections`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          actionType: "edit_delivery",
+          inningsId: activeInnings.id,
+          targetDeliveryId: editingDeliveryId,
+          reason: editReason.trim() || "Scorer ball correction",
+          patch: {
+            runsBatter: Number(editRunsBatter),
+            extraType: editExtraType,
+            runsExtras: editExtraType === "none" ? 0 : Math.max(1, Number(editRunsExtras)),
+            isWicket: editIsWicket,
+            wicketType: editIsWicket ? "bowled" : "none",
+          },
+        }),
+      });
+      const data = (await res.json()) as { snapshot?: MatchScorecardSnapshot; error?: string };
+      if (!res.ok || !data.snapshot) {
+        setErrorMessage(data.error ?? "Delivery correction failed");
+        return;
+      }
+      setServerSnapshot(data.snapshot);
+      await outbox.saveSnapshot(matchId, data.snapshot);
+      setEditingDeliveryId(null);
+      setStatusMessage("Delivery edited, replay rebuilt, and audit logged.");
+      await refreshCorrections();
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
   function handleDownloadBackup() {
     const payload = {
       exportedAt: new Date().toISOString(),
@@ -584,7 +740,11 @@ export function ScorerDeskClient({
             ) : (
               <WifiOff className="h-3.5 w-3.5" />
             )}
-            {effectiveOnline ? "Online Synced" : `Offline (${pendingQueue.length} queued)`}
+            {effectiveOnline
+              ? liveTransport === "ably"
+                ? "Ably Live"
+                : "Online Synced"
+              : `Offline (${pendingQueue.length} queued)`}
           </span>
 
           <button
@@ -999,6 +1159,192 @@ export function ScorerDeskClient({
                   <span className="text-[#0F172A]">{latestComment.text}</span>
                 </div>
               ) : null}
+
+              {/* Recent Deliveries + Edit Correction */}
+              {activeInnings.recentDeliveries.length > 0 ? (
+                <div className="rounded-xl border border-slate-200 bg-[#F8FAFC] p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#0F172A]">
+                      Recent Balls (Tap to Edit / Correct)
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      Rebuilds scorecard deterministically
+                    </span>
+                  </div>
+                  <div className="mt-2.5 flex flex-wrap gap-2">
+                    {activeInnings.recentDeliveries.slice(0, 8).map((d) => {
+                      const label = d.isWicket
+                        ? "W"
+                        : d.extraType !== "none"
+                          ? `${d.totalRunsOnBall}${d.extraType.slice(0, 2).toUpperCase()}`
+                          : String(d.totalRunsOnBall);
+                      return (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() => {
+                            setEditingDeliveryId(d.id);
+                            setEditRunsBatter(d.runsBatter);
+                            setEditExtraType(d.extraType as ExtraType);
+                            setEditRunsExtras(d.runsExtras);
+                            setEditIsWicket(d.isWicket);
+                            setEditReason(`Correction for ${d.overNumber}.${d.ballInOver}`);
+                          }}
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition ${
+                            editingDeliveryId === d.id
+                              ? "border-[#2563EB] bg-[#DBEAFE] text-[#2563EB]"
+                              : d.isWicket
+                                ? "border-red-200 bg-[#FEE2E2] text-[#DC2626]"
+                                : "border-slate-200 bg-white text-[#0F172A] hover:border-[#2563EB]"
+                          }`}
+                        >
+                          <span className="text-[10px] font-medium text-slate-500">
+                            {d.overNumber}.{d.ballInOver}
+                          </span>
+                          <span>{label}</span>
+                          <Pencil className="h-3 w-3 text-slate-400" />
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {editingDeliveryId ? (
+                    <form
+                      onSubmit={handleSaveDeliveryEdit}
+                      className="mt-3 grid gap-2 rounded-lg border border-blue-200 bg-white p-3 sm:grid-cols-6 sm:items-end"
+                    >
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-500">
+                          Bat Runs
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={12}
+                          value={editRunsBatter}
+                          onChange={(e) => setEditRunsBatter(Number(e.target.value))}
+                          className="mt-0.5 w-full rounded border border-slate-300 px-2 py-1 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-500">
+                          Extra Type
+                        </label>
+                        <select
+                          value={editExtraType}
+                          onChange={(e) => setEditExtraType(e.target.value as ExtraType)}
+                          className="mt-0.5 w-full rounded border border-slate-300 px-2 py-1 text-xs"
+                        >
+                          <option value="none">None</option>
+                          <option value="wide">Wide</option>
+                          <option value="noball">No Ball</option>
+                          <option value="bye">Bye</option>
+                          <option value="legbye">Leg Bye</option>
+                          <option value="penalty">Penalty</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-500">
+                          Extras
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={12}
+                          disabled={editExtraType === "none"}
+                          value={editExtraType === "none" ? 0 : editRunsExtras}
+                          onChange={(e) => setEditRunsExtras(Number(e.target.value))}
+                          className="mt-0.5 w-full rounded border border-slate-300 px-2 py-1 text-xs disabled:opacity-40"
+                        />
+                      </div>
+                      <label className="flex items-center gap-1.5 text-xs font-semibold text-[#DC2626]">
+                        <input
+                          type="checkbox"
+                          checked={editIsWicket}
+                          onChange={(e) => setEditIsWicket(e.target.checked)}
+                        />
+                        Wicket
+                      </label>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-500">
+                          Reason
+                        </label>
+                        <input
+                          required
+                          minLength={3}
+                          value={editReason}
+                          onChange={(e) => setEditReason(e.target.value)}
+                          className="mt-0.5 w-full rounded border border-slate-300 px-2 py-1 text-xs"
+                        />
+                      </div>
+                      <div className="flex gap-1.5">
+                        <button
+                          type="submit"
+                          disabled={savingEdit}
+                          className="flex-1 rounded bg-[#2563EB] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                        >
+                          {savingEdit ? "Saving..." : "Apply"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingDeliveryId(null)}
+                          className="rounded border border-slate-200 px-2 py-1.5 text-xs font-semibold text-slate-600"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {/* Live Innings Mini-Scorecard */}
+          {activeInnings &&
+          (activeInnings.battingScorecards.length > 0 ||
+            activeInnings.bowlingScorecards.length > 0) ? (
+            <div className="grid gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2">
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Live Batting Card
+                </h3>
+                <div className="mt-2 divide-y divide-slate-100 text-xs">
+                  {activeInnings.battingScorecards.map((b) => (
+                    <div key={b.playerId} className="flex items-center justify-between py-1.5">
+                      <div>
+                        <span className="font-semibold text-[#0F172A]">
+                          {allPlayersMap.get(b.playerId) ?? "Batter"}
+                          {b.playerId === activeInnings.strikerId ? " *" : ""}
+                        </span>
+                        <div className="text-[11px] text-slate-500">{b.dismissalText}</div>
+                      </div>
+                      <span className="font-mono font-bold text-[#0F172A]">
+                        {b.runs} ({b.ballsFaced})
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Live Bowling Figures
+                </h3>
+                <div className="mt-2 divide-y divide-slate-100 text-xs">
+                  {activeInnings.bowlingScorecards.map((bw) => (
+                    <div key={bw.playerId} className="flex items-center justify-between py-1.5">
+                      <span className="font-semibold text-[#0F172A]">
+                        {allPlayersMap.get(bw.playerId) ?? "Bowler"}
+                      </span>
+                      <span className="font-mono text-[#0F172A]">
+                        {formatOvers(bw.legalBalls, displaySnapshot.rules.ballsPerOver)}-{bw.maidens}-
+                        {bw.runsConceded}-
+                        <strong className="text-[#DC2626]">{bw.wickets}</strong>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           ) : null}
         </div>

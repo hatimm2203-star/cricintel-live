@@ -15,6 +15,7 @@ interface TeamRow {
   name: string;
   shortCode: string;
   primaryColor: string;
+  logoUrl?: string | null;
 }
 
 interface PlayerRow {
@@ -22,6 +23,7 @@ interface PlayerRow {
   fullName: string;
   displayName: string;
   playingRole: string;
+  photoUrl?: string | null;
 }
 
 export function TeamsPlayersClient({
@@ -52,96 +54,125 @@ export function TeamsPlayersClient({
   const [uploadFile, setUploadFile] = useState<File | null>(null);
 
   const [filterQuery, setFilterQuery] = useState("");
+  const [busyAction, setBusyAction] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function handleCreateTeam(e: React.FormEvent) {
     e.preventDefault();
+    setBusyAction("create_team");
     setError(null);
     setNotice(null);
-    const res = await fetch("/api/teams", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: teamName,
-        shortCode: teamCode,
-        primaryColor,
-        tournamentId: selectedTid || undefined,
-      }),
-    });
-    const data = (await res.json()) as { team?: TeamRow; error?: string };
-    if (!res.ok || !data.team) {
-      setError(data.error ?? "Failed to create team");
-      return;
+    try {
+      const res = await fetch("/api/teams", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: teamName,
+          shortCode: teamCode,
+          primaryColor,
+          tournamentId: selectedTid || undefined,
+        }),
+      });
+      const data = (await res.json()) as { team?: TeamRow; error?: string };
+      if (!res.ok || !data.team) {
+        setError(data.error ?? "Failed to create team");
+        return;
+      }
+      setTeams((prev) => [data.team!, ...prev]);
+      setSelectedTeamId(data.team.id);
+      setTeamName("");
+      setTeamCode("");
+      setNotice(`Team ${data.team.name} (${data.team.shortCode}) created and enrolled.`);
+    } finally {
+      setBusyAction(null);
     }
-    setTeams((prev) => [data.team!, ...prev]);
-    setSelectedTeamId(data.team.id);
-    setTeamName("");
-    setTeamCode("");
-    setNotice(`Team ${data.team.name} (${data.team.shortCode}) created and enrolled.`);
   }
 
   async function handleAddPlayers(e: React.FormEvent) {
     e.preventDefault();
+    setBusyAction("add_players");
     setError(null);
     setNotice(null);
-    const names = playerNamesBulk
-      .split(/[\n,]+/)
-      .map((s) => s.trim())
-      .filter((s) => s.length >= 2);
-    if (names.length === 0) {
-      setError("Enter at least one player name (2+ characters).");
-      return;
-    }
-    const added: PlayerRow[] = [];
-    for (const fullName of names) {
-      const res = await fetch("/api/players", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          fullName,
-          displayName: fullName,
-          playingRole: playerRole,
-          tournamentId: selectedTid || undefined,
-          teamId: selectedTeamId || undefined,
-        }),
-      });
-      const data = (await res.json()) as { player?: PlayerRow; error?: string };
-      if (!res.ok || !data.player) {
-        setError(data.error ?? `Failed adding ${fullName}`);
+    try {
+      const names = playerNamesBulk
+        .split(/[\n,]+/)
+        .map((s) => s.trim())
+        .filter((s) => s.length >= 2);
+      if (names.length === 0) {
+        setError("Enter at least one player name (2+ characters).");
         return;
       }
-      added.push(data.player);
+      const added: PlayerRow[] = [];
+      for (const fullName of names) {
+        const res = await fetch("/api/players", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fullName,
+            displayName: fullName,
+            playingRole: playerRole,
+            tournamentId: selectedTid || undefined,
+            teamId: selectedTeamId || undefined,
+          }),
+        });
+        const data = (await res.json()) as { player?: PlayerRow; error?: string };
+        if (!res.ok || !data.player) {
+          setError(data.error ?? `Failed adding ${fullName}`);
+          return;
+        }
+        added.push(data.player);
+      }
+      setPlayers((prev) => [...added, ...prev]);
+      setPlayerNamesBulk("");
+      setNotice(`Registered ${added.length} player(s) into squad.`);
+    } finally {
+      setBusyAction(null);
     }
-    setPlayers((prev) => [...added, ...prev]);
-    setPlayerNamesBulk("");
-    setNotice(`Registered ${added.length} player(s) into squad.`);
   }
 
   async function handleUpload(e: React.FormEvent) {
     e.preventDefault();
     if (!uploadFile || !uploadEntityId) return;
+    setBusyAction("upload");
     setError(null);
     setNotice(null);
-    const form = new FormData();
-    form.set("file", uploadFile);
-    form.set("entityType", uploadType);
-    form.set("entityId", uploadEntityId);
-    if (uploadType === "team_logo") {
-      form.set("scopeType", "team");
-      form.set("scopeId", uploadEntityId);
-    } else if (selectedTid) {
-      form.set("scopeType", "tournament");
-      form.set("scopeId", selectedTid);
+    try {
+      const form = new FormData();
+      form.set("file", uploadFile);
+      form.set("entityType", uploadType);
+      form.set("entityId", uploadEntityId);
+      if (uploadType === "team_logo") {
+        form.set("scopeType", "team");
+        form.set("scopeId", uploadEntityId);
+      } else if (selectedTid) {
+        form.set("scopeType", "tournament");
+        form.set("scopeId", selectedTid);
+      }
+      const res = await fetch("/api/media/upload", { method: "POST", body: form });
+      const data = (await res.json()) as { asset?: { blobUrl: string }; error?: string };
+      if (!res.ok || !data.asset) {
+        setError(data.error ?? "Upload failed");
+        return;
+      }
+      if (uploadType === "team_logo") {
+        setTeams((prev) =>
+          prev.map((t) =>
+            t.id === uploadEntityId ? { ...t, logoUrl: data.asset!.blobUrl } : t,
+          ),
+        );
+      } else {
+        setPlayers((prev) =>
+          prev.map((p) =>
+            p.id === uploadEntityId ? { ...p, photoUrl: data.asset!.blobUrl } : p,
+          ),
+        );
+      }
+      setUploadFile(null);
+      setNotice(`Media uploaded to Vercel Blob (${data.asset.blobUrl})`);
+    } finally {
+      setBusyAction(null);
     }
-    const res = await fetch("/api/media/upload", { method: "POST", body: form });
-    const data = (await res.json()) as { asset?: { blobUrl: string }; error?: string };
-    if (!res.ok || !data.asset) {
-      setError(data.error ?? "Upload failed");
-      return;
-    }
-    setUploadFile(null);
-    setNotice(`Media uploaded to Vercel Blob (${data.asset.blobUrl})`);
   }
 
   const q = filterQuery.trim().toLowerCase();
@@ -224,9 +255,10 @@ export function TeamsPlayersClient({
           </div>
           <button
             type="submit"
-            className="w-full rounded-lg bg-[#2563EB] py-2 text-xs font-semibold text-white hover:bg-blue-700"
+            disabled={busyAction === "create_team"}
+            className="w-full rounded-lg bg-[#2563EB] py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
           >
-            Create Team
+            {busyAction === "create_team" ? "Creating Team..." : "Create Team"}
           </button>
         </form>
 
@@ -273,9 +305,10 @@ export function TeamsPlayersClient({
           </select>
           <button
             type="submit"
-            className="w-full rounded-lg bg-[#2563EB] py-2 text-xs font-semibold text-white hover:bg-blue-700"
+            disabled={busyAction === "add_players"}
+            className="w-full rounded-lg bg-[#2563EB] py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
           >
-            Add Player(s)
+            {busyAction === "add_players" ? "Adding Players..." : "Add Player(s)"}
           </button>
         </form>
 
@@ -320,10 +353,10 @@ export function TeamsPlayersClient({
           />
           <button
             type="submit"
-            disabled={!uploadFile || !uploadEntityId}
+            disabled={busyAction === "upload" || !uploadFile || !uploadEntityId}
             className="w-full rounded-lg bg-[#2563EB] py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
           >
-            Upload Asset
+            {busyAction === "upload" ? "Uploading..." : "Upload Asset"}
           </button>
         </form>
       </div>
@@ -351,11 +384,20 @@ export function TeamsPlayersClient({
             <div className="mt-2 divide-y divide-slate-100">
               {filteredTeams.map((t) => (
                 <div key={t.id} className="flex items-center justify-between py-2 text-xs">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="h-3 w-3 rounded-full"
-                      style={{ backgroundColor: t.primaryColor }}
-                    />
+                  <div className="flex items-center gap-2.5">
+                    {t.logoUrl ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={t.logoUrl}
+                        alt={t.shortCode}
+                        className="h-6 w-6 rounded-full border border-slate-200 object-cover"
+                      />
+                    ) : (
+                      <span
+                        className="h-3.5 w-3.5 rounded-full"
+                        style={{ backgroundColor: t.primaryColor }}
+                      />
+                    )}
                     <span className="font-semibold text-[#0F172A]">{t.name}</span>
                   </div>
                   <span className="rounded bg-slate-100 px-2 py-0.5 font-mono font-semibold text-slate-700">
@@ -363,6 +405,9 @@ export function TeamsPlayersClient({
                   </span>
                 </div>
               ))}
+              {filteredTeams.length === 0 ? (
+                <p className="py-4 text-xs text-slate-500">No teams match your search.</p>
+              ) : null}
             </div>
           </div>
 
@@ -373,12 +418,25 @@ export function TeamsPlayersClient({
             <div className="mt-2 max-h-64 divide-y divide-slate-100 overflow-y-auto">
               {filteredPlayers.map((p) => (
                 <div key={p.id} className="flex items-center justify-between py-2 text-xs">
-                  <span className="font-medium text-[#0F172A]">{p.fullName}</span>
+                  <div className="flex items-center gap-2">
+                    {p.photoUrl ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={p.photoUrl}
+                        alt={p.displayName}
+                        className="h-5 w-5 rounded-full border border-slate-200 object-cover"
+                      />
+                    ) : null}
+                    <span className="font-medium text-[#0F172A]">{p.fullName}</span>
+                  </div>
                   <span className="rounded bg-[#EFF6FF] px-2 py-0.5 text-[11px] font-medium text-[#2563EB]">
                     {p.playingRole.replace(/_/g, " ")}
                   </span>
                 </div>
               ))}
+              {filteredPlayers.length === 0 ? (
+                <p className="py-4 text-xs text-slate-500">No players match your search.</p>
+              ) : null}
             </div>
           </div>
         </div>

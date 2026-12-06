@@ -1,10 +1,10 @@
 import { redirect } from "next/navigation";
-import { desc } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { OperatorAccessDenied } from "@/components/auth/OperatorAccessDenied";
 import { AdminShell } from "@/components/layout/AdminShell";
 import { TeamsPlayersClient } from "@/components/teams/TeamsPlayersClient";
 import { getDb } from "@/lib/db";
-import { players, teams, tournaments } from "@/lib/db/schema";
+import { mediaAssets, players, teams, tournaments } from "@/lib/db/schema";
 import {
   getServerSessionContext,
   hasAnyOperatorAccess,
@@ -41,8 +41,10 @@ export default async function TeamsPage() {
         name: teams.name,
         shortCode: teams.shortCode,
         primaryColor: teams.primaryColor,
+        logoUrl: mediaAssets.blobUrl,
       })
       .from(teams)
+      .leftJoin(mediaAssets, eq(teams.logoAssetId, mediaAssets.id))
       .orderBy(desc(teams.createdAt)),
     db
       .select({
@@ -50,8 +52,10 @@ export default async function TeamsPage() {
         fullName: players.fullName,
         displayName: players.displayName,
         playingRole: players.playingRole,
+        photoUrl: mediaAssets.blobUrl,
       })
       .from(players)
+      .leftJoin(mediaAssets, eq(players.photoAssetId, mediaAssets.id))
       .orderBy(desc(players.createdAt)),
   ]);
 
