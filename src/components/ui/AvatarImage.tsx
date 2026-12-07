@@ -3,6 +3,13 @@
 import { useState } from "react";
 import { resolveMediaUrl } from "@/lib/media-url";
 
+function buildThumbnailUrl(proxyUrl: string): string {
+  if (proxyUrl.startsWith("/api/media/image")) {
+    return `/_next/image?url=${encodeURIComponent(proxyUrl)}&w=128&q=75`;
+  }
+  return proxyUrl;
+}
+
 export function AvatarImage({
   src,
   alt,
@@ -19,17 +26,38 @@ export function AvatarImage({
   fallbackStyle?: React.CSSProperties;
 }) {
   const resolvedSrc = resolveMediaUrl(src);
-  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const thumbSrc = resolvedSrc ? buildThumbnailUrl(resolvedSrc) : null;
+  const [failedStage, setFailedStage] = useState<{
+    src: string;
+    stage: "thumb" | "raw";
+  } | null>(null);
 
-  if (resolvedSrc && failedSrc !== resolvedSrc) {
+  const stageForCurrent =
+    failedStage && thumbSrc && failedStage.src === resolvedSrc ? failedStage.stage : null;
+
+  const activeImgSrc =
+    !resolvedSrc || stageForCurrent === "raw"
+      ? null
+      : stageForCurrent === "thumb"
+        ? resolvedSrc
+        : thumbSrc;
+
+  if (activeImgSrc) {
     return (
       /* eslint-disable-next-line @next/next/no-img-element */
       <img
-        src={resolvedSrc}
+        src={activeImgSrc}
         alt={alt}
         loading="lazy"
         decoding="async"
-        onError={() => setFailedSrc(resolvedSrc)}
+        onError={() => {
+          if (!resolvedSrc) return;
+          if (activeImgSrc === thumbSrc && thumbSrc !== resolvedSrc) {
+            setFailedStage({ src: resolvedSrc, stage: "thumb" });
+          } else {
+            setFailedStage({ src: resolvedSrc, stage: "raw" });
+          }
+        }}
         className={className}
       />
     );

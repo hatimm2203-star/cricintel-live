@@ -29,6 +29,11 @@ const nextConfig: NextConfig = {
     root: process.cwd(),
   },
   images: {
+    localPatterns: [
+      {
+        pathname: "/api/media/image",
+      },
+    ],
     remotePatterns: [
       {
         protocol: "https",
