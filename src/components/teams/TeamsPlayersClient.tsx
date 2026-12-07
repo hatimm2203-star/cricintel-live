@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { AvatarImage } from "@/components/ui/AvatarImage";
 import {
   DownloadCloud,
   Pencil,
@@ -708,23 +709,13 @@ export function TeamsPlayersClient({
                       <td className="py-2.5 pl-4 pr-2 text-slate-400">{idx + 1}</td>
                       <td className="py-2.5 px-3">
                         <div className="flex items-center gap-2.5">
-                          {p.photoUrl ? (
-                            /* eslint-disable-next-line @next/next/no-img-element */
-                            <img
-                              src={p.photoUrl}
-                              alt={p.fullName}
-                              loading="lazy"
-                              decoding="async"
-                              onError={(e) => {
-                                (e.currentTarget as HTMLImageElement).style.display = "none";
-                              }}
-                              className="h-9 w-9 shrink-0 rounded-full border border-slate-200 object-cover"
-                            />
-                          ) : (
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[11px] font-bold text-slate-500">
-                              {p.fullName.slice(0, 2).toUpperCase()}
-                            </div>
-                          )}
+                          <AvatarImage
+                            src={p.photoUrl}
+                            alt={p.fullName}
+                            fallback={p.fullName.slice(0, 2).toUpperCase()}
+                            className="h-9 w-9 shrink-0 rounded-full border border-slate-200 object-cover"
+                            fallbackClassName="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[11px] font-bold text-slate-500"
+                          />
                           <span className="font-bold text-[#0F172A]">{p.fullName}</span>
                         </div>
                       </td>
@@ -735,10 +726,14 @@ export function TeamsPlayersClient({
                       </td>
                       <td className="py-2.5 px-3">
                         {tm ? (
-                          <span className="inline-flex items-center gap-1.5 font-semibold text-[#0F172A]">
-                            <span
-                              className="h-2.5 w-2.5 rounded-full"
-                              style={{ backgroundColor: tm.primaryColor }}
+                          <span className="inline-flex items-center gap-2 font-semibold text-[#0F172A]">
+                            <AvatarImage
+                              src={tm.logoUrl}
+                              alt={tm.name}
+                              fallback={tm.shortCode.slice(0, 2)}
+                              className="h-5 w-5 shrink-0 rounded-full border border-slate-200 object-cover"
+                              fallbackClassName="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[9px] font-bold text-white"
+                              fallbackStyle={{ backgroundColor: tm.primaryColor }}
                             />
                             {tm.name}
                           </span>
@@ -838,21 +833,14 @@ export function TeamsPlayersClient({
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-3">
-                      {t.logoUrl ? (
-                        /* eslint-disable-next-line @next/next/no-img-element */
-                        <img
-                          src={t.logoUrl}
-                          alt={t.name}
-                          className="h-12 w-12 shrink-0 rounded-full border border-slate-200 object-cover"
-                        />
-                      ) : (
-                        <span
-                          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
-                          style={{ backgroundColor: t.primaryColor }}
-                        >
-                          {t.shortCode}
-                        </span>
-                      )}
+                      <AvatarImage
+                        src={t.logoUrl}
+                        alt={t.name}
+                        fallback={t.shortCode}
+                        className="h-12 w-12 shrink-0 rounded-full border border-slate-200 object-cover"
+                        fallbackClassName="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+                        fallbackStyle={{ backgroundColor: t.primaryColor }}
+                      />
                       <div>
                         <h3 className="text-sm font-bold text-[#0F172A]">{t.name}</h3>
                         <span className="text-[11px] font-semibold text-slate-500">
@@ -988,11 +976,12 @@ export function TeamsPlayersClient({
                 <label className="block text-xs font-semibold text-[#0F172A]">Player Photo</label>
                 {pPhotoUrl ? (
                   <div className="mt-2 flex items-center gap-3">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
+                    <AvatarImage
                       src={pPhotoUrl}
                       alt="Preview"
+                      fallback={pName ? pName.slice(0, 2).toUpperCase() : "PL"}
                       className="h-14 w-14 rounded-lg border border-slate-200 object-cover"
+                      fallbackClassName="flex h-14 w-14 items-center justify-center rounded-lg border border-slate-200 bg-slate-100 text-xs font-bold text-slate-500"
                     />
                     <button
                       type="button"
@@ -1183,6 +1172,27 @@ export function TeamsPlayersClient({
 
               <div>
                 <label className="block text-xs font-semibold text-[#0F172A]">Team Logo</label>
+                {tLogoUrl ? (
+                  <div className="mt-2 flex items-center gap-3">
+                    <AvatarImage
+                      src={tLogoUrl}
+                      alt="Team Logo Preview"
+                      fallback={tCode || "TM"}
+                      className="h-14 w-14 rounded-lg border border-slate-200 object-cover"
+                      fallbackClassName="flex h-14 w-14 items-center justify-center rounded-lg border border-slate-200 bg-slate-100 text-xs font-bold text-slate-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTLogoUrl("");
+                        setTLogoFile(null);
+                      }}
+                      className="text-xs font-semibold text-[#DC2626] hover:underline"
+                    >
+                      Clear Logo
+                    </button>
+                  </div>
+                ) : null}
                 <label className="mt-2 inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 bg-[#F8FAFC] px-3 py-2 text-xs font-semibold text-[#0F172A] hover:border-[#2563EB]">
                   <Upload className="h-3.5 w-3.5" />
                   <span>{tLogoFile ? tLogoFile.name : "Upload Logo"}</span>
@@ -1209,83 +1219,6 @@ export function TeamsPlayersClient({
                   }}
                   className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-[#0F172A]"
                 />
-              </div>
-
-              <div className="rounded-lg border border-slate-200 bg-[#F8FAFC] p-3">
-                <div className="mb-2 text-xs font-bold text-[#0F172A]">
-                  Career Stats (Auction Baseline)
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-600">Matches</label>
-                    <input
-                      value={pMatches}
-                      onChange={(e) => setPMatches(e.target.value)}
-                      placeholder="e.g. 12"
-                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-600">Runs</label>
-                    <input
-                      value={pRuns}
-                      onChange={(e) => setPRuns(e.target.value)}
-                      placeholder="e.g. 298"
-                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-600">
-                      Strike Rate
-                    </label>
-                    <input
-                      value={pStrikeRate}
-                      onChange={(e) => setPStrikeRate(e.target.value)}
-                      placeholder="e.g. 185.4"
-                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-600">
-                      Highest Score
-                    </label>
-                    <input
-                      value={pHighestScore}
-                      onChange={(e) => setPHighestScore(e.target.value)}
-                      placeholder="e.g. 74*"
-                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-600">Wickets</label>
-                    <input
-                      value={pWickets}
-                      onChange={(e) => setPWickets(e.target.value)}
-                      placeholder="e.g. 14"
-                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-600">Economy</label>
-                    <input
-                      value={pEconomy}
-                      onChange={(e) => setPEconomy(e.target.value)}
-                      placeholder="e.g. 6.8"
-                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
-                    />
-                  </div>
-                  <div className="col-span-2">
-                    <label className="block text-[11px] font-medium text-slate-600">
-                      Best Bowling
-                    </label>
-                    <input
-                      value={pBestBowling}
-                      onChange={(e) => setPBestBowling(e.target.value)}
-                      placeholder="e.g. 4/12"
-                      className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
-                    />
-                  </div>
-                </div>
               </div>
 
               <button

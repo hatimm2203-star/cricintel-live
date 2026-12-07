@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { count, desc, eq, inArray } from "drizzle-orm";
 import { OperatorAccessDenied } from "@/components/auth/OperatorAccessDenied";
 import { AdminShell } from "@/components/layout/AdminShell";
+import { AvatarImage } from "@/components/ui/AvatarImage";
 import { getDb } from "@/lib/db";
 import {
   innings,
@@ -233,21 +234,14 @@ export default async function AdminDashboardPage() {
                   href={`/teams?team=${t.id}`}
                   className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3.5 transition hover:border-[#2563EB]"
                 >
-                  {t.logoUrl ? (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
-                      src={t.logoUrl}
-                      alt={t.name}
-                      className="h-11 w-11 shrink-0 rounded-full border border-slate-200 object-cover"
-                    />
-                  ) : (
-                    <span
-                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
-                      style={{ backgroundColor: t.primaryColor }}
-                    >
-                      {t.shortCode}
-                    </span>
-                  )}
+                  <AvatarImage
+                    src={t.logoUrl}
+                    alt={t.name}
+                    fallback={t.shortCode}
+                    className="h-11 w-11 shrink-0 rounded-full border border-slate-200 object-cover"
+                    fallbackClassName="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white"
+                    fallbackStyle={{ backgroundColor: t.primaryColor }}
+                  />
                   <div className="min-w-0">
                     <div className="truncate text-sm font-bold text-[#0F172A]">{t.name}</div>
                     <div className="text-xs text-slate-500">

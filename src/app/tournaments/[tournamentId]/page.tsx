@@ -1,11 +1,11 @@
 import Link from "next/link";
-import Image from "next/image";
 import { notFound, redirect } from "next/navigation";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { Users, CalendarDays, ClipboardList, BarChart2 } from "lucide-react";
 import { OperatorAccessDenied } from "@/components/auth/OperatorAccessDenied";
 import { AdminShell } from "@/components/layout/AdminShell";
+import { AvatarImage } from "@/components/ui/AvatarImage";
 import { getDb } from "@/lib/db";
 import {
   matches,
@@ -170,22 +170,14 @@ export default async function TournamentDetailAdminPage({
                   className="rounded-xl border border-slate-200 bg-white p-5"
                 >
                   <div className="flex items-center gap-3">
-                    {team.logoUrl ? (
-                      <Image
-                        src={team.logoUrl}
-                        alt={`${team.name} logo`}
-                        width={40}
-                        height={40}
-                        className="h-10 w-10 rounded-lg border border-slate-200 object-cover"
-                      />
-                    ) : (
-                      <div
-                        className="flex h-10 w-10 items-center justify-center rounded-lg text-xs font-bold text-white"
-                        style={{ backgroundColor: team.primaryColor }}
-                      >
-                        {team.shortCode}
-                      </div>
-                    )}
+                    <AvatarImage
+                      src={team.logoUrl}
+                      alt={`${team.name} logo`}
+                      fallback={team.shortCode}
+                      className="h-10 w-10 rounded-lg border border-slate-200 object-cover"
+                      fallbackClassName="flex h-10 w-10 items-center justify-center rounded-lg text-xs font-bold text-white"
+                      fallbackStyle={{ backgroundColor: team.primaryColor }}
+                    />
                     <div>
                       <h3 className="text-base font-bold text-[#0F172A]">{team.name}</h3>
                       <p className="text-xs text-slate-500">

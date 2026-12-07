@@ -14,7 +14,7 @@ const securityHeaders = [
       "default-src 'self'",
       "script-src 'self' 'unsafe-inline'",
       "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob: https://*.public.blob.vercel-storage.com https://*.supabase.co https://drive.google.com https://*.googleusercontent.com",
+      "img-src 'self' data: blob: https://*.public.blob.vercel-storage.com https://*.supabase.co https://*.google.com https://*.googleusercontent.com",
       "connect-src 'self' https://*.ably.io wss://*.ably.io https://*.ably-realtime.com wss://*.ably-realtime.com",
       "font-src 'self' data:",
       "frame-ancestors 'none'",
